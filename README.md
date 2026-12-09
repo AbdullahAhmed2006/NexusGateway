@@ -1,8 +1,8 @@
 # Nexus Gateway
 
-Next.js workspace with verified email sign-in, account security, PostgreSQL-backed chats, and a local routing preview.
+Next.js workspace with verified email sign-in, account security, PostgreSQL-backed chats, and coding tasks routed to an approved Ollama model when configured.
 
-## Run the classroom demo
+## Run locally
 
 Use Node.js 24. From this repository:
 
@@ -11,30 +11,37 @@ npm ci
 npm run demo
 ```
 
-Open [Nexus Gateway](http://127.0.0.1:3000). The demo runs on loopback and creates its database and signing key in the ignored `.nexus-local/` directory. Signup, reset, and account notifications go to the demo inbox. Use an address ending in `@example.test`.
+Open [Nexus Gateway](http://127.0.0.1:3000). The loopback demo creates its PostgreSQL data and signing key in the ignored `.nexus-local/` directory. Use an address ending in `@example.test`. Verification and password reset messages go to **Demo inbox**.
 
-1. Choose **Create an account** and register with a password of at least 12 characters. Open **Demo inbox**, use the verification link, and sign in.
-2. Send **Write a Python example and then search the web**. Open the routing trace, copy or download the raw code, and rename and pin the conversation. Reload to reopen the saved thread.
-3. In **Privacy**, allow document ingestion and indexing. Upload a text or Markdown file you have permission to use under **Documents**. In chat, ask **Find "your term" in my document**. Withdraw indexing and try again to show the processing block.
-4. In **Account**, show active sessions or enable an authenticator using the QR code. The app displays ten single-use recovery codes once after activation.
-5. Use **Forgot password** from the sign-in screen for the reset flow. The demo inbox receives the reset and password-change messages.
+For live local inference, serve the reviewed `gemma4:e4b` model with Ollama. In `.env.local` set `NEXUS_OLLAMA_URL=http://127.0.0.1:11434` and `NEXUS_OLLAMA_MODEL=gemma4:e4b`. The registry checks the installed model digest before using it. With the server running, send **Write a short Python function named square that returns the square of an integer**. Open the trace and inspector to see the model and result. Curated examples remain available in the local demo when no model is configured.
 
-The local router runs deterministic code examples and PostgreSQL term lookup. Search and media routes display provider availability. Billing, gallery, and context migration remain in **Prototype views**.
+With the local server running, use `npm run verify:sprint1` to exercise authentication, ownership, consent, storage, routing, and retry with synthetic accounts. Set `NEXUS_VERIFY_MODEL=1` in the test terminal to include a live model assertion.
 
-With the local server running, use `npm run verify:sprint1` to exercise the actual endpoints with synthetic accounts. Those accounts and any demo you create are isolated from Git. The verification report records the tested build and pending acceptance. [Sprint 1 evidence](SPRINT_1_EVIDENCE_REPORT.md)
+## Deploy with hosted services
 
-## Hosted setup
+1. Use Supabase for Auth and PostgreSQL. Apply the SQL files in `supabase/migrations/` in order as a migration administrator. Set a password for the `nexus_runtime` role, enable its login, and use its server-side TLS connection string for `DATABASE_URL`. Set `NEXUS_DATABASE_CA` when the database certificate needs a custom CA. Upload environment values through the hosting dashboard's secret entry.
+2. Set `NEXUS_MODE=hosted` and `NEXUS_APP_URL` to the exact deployed HTTPS origin. Set the Supabase URL and its publishable or anon key. Generate a separate signing secret with `node -p "require('node:crypto').randomBytes(32).toString('base64url')"` for `NEXUS_AUTH_SECRET`. Rotating this secret signs out existing sessions and requires a migration for enrolled authenticator secrets.
+3. In Supabase Auth, set the site URL to `NEXUS_APP_URL`, allow its exact `/auth/callback` URL, enforce email confirmation and a 12-character minimum password, and configure mail delivery. Use an email OTP expiry of at most 24 hours. Add Google and GitHub OAuth clients to the project. Each provider's redirect target is the Supabase project's **Auth callback URL**.
+4. Set the Upstash HTTPS REST variables for cached history. Set `NEXUS_SMTP_URL` to an SMTPS connection and `NEXUS_MAIL_FROM` to the verified sender for account security notices.
+5. Put the approved Ollama model behind a TLS proxy that checks a bearer token and permits `GET /api/tags` and `POST /api/chat`. Set `NEXUS_OLLAMA_URL` and `NEXUS_OLLAMA_TOKEN` to that on-premises service and its token. Use the remote variables only for an explicitly approved external fallback. Each account starts in on-premises mode. Consent applies to the configured endpoint and model digest.
+6. Import this repository into the authorized Vercel project or use a Node.js 24 deployment with `npm ci`, `npm run build`, and `npm start`. Set environment variables before deploying. Run `npm run verify:hosted -- https://YOUR-APP-HOST`. Then exercise verification and reset email delivery, Google and GitHub sign-in and cancellation, MFA, two-account isolation, real coding and document results, and Redis fallback on that deployed revision.
 
-Set `NEXUS_MODE=hosted` and the variables in `.env.example`. Use HTTPS for the app origin and Supabase Auth URL. Set `DATABASE_URL` for a server-only PostgreSQL role that can operate the `nexus` schema and assume `nexus_owner`. Use the database CA when required. Apply the SQL in `supabase/migrations/` in order to a Supabase project. The prototype profiles and avatars are retained under restricted access.
+For cross-device email verification, use this link in Supabase's **Confirm signup** template:
 
-Generate a separate application signing secret with `node -p "require('node:crypto').randomBytes(32).toString('base64url')"` and store it in the deployment's environment. Rotating it signs everyone out. Plan access to the preceding key before rotation because enrolled authenticator secrets are encrypted using an app-derived key.
+```html
+<a href="{{ .SiteURL }}/auth/confirm#purpose=verify&amp;token={{ .TokenHash }}">Verify your email</a>
+```
 
-In Supabase Auth, enable email confirmations, register the exact HTTPS `/auth/callback` redirect URL, and configure Google and GitHub in the provider dashboard if used. Set the email OTP expiry to no more than 24 hours. Configure Supabase mail delivery for verification and reset, plus optional SMTPS for security notifications. Configure the Upstash HTTPS REST variables to enable the shared history cache. PostgreSQL remains authoritative when there is a cache miss or outage.
+Use this link in the **Reset password** template:
 
-Use `npm run build` and `npm start` for the hosted server. Validate the mail, OAuth, cache performance, and provider TLS with the configured instance before release.
+```html
+<a href="{{ .SiteURL }}/auth/confirm#purpose=reset&amp;token={{ .TokenHash }}">Reset your password</a>
+```
+
+The readiness endpoint returns success only when the hosted origin and signing configuration, Supabase Auth, the owner-scoped schema, Redis, SMTP, and the approved model endpoint pass their checks. A running local server remains a loopback environment. Track remaining acceptance separately. [Release verification](SPRINT_1_EVIDENCE_REPORT.md)
 
 ## Data lifecycle
 
-Conversations are private to their owner. Archiving removes a conversation from active lists and search. A database administrator can purge archived data after the project retention policy is approved. Deleting an owned document also removes its index. Withdrawing indexing removes existing term indexes and prevents new matches. Earlier conversation entries are part of the stored history.
+Conversations, documents, provider preferences, and run results are owner scoped. Archiving hides a conversation from active lists and search. A database administrator can purge archived data after the project retention policy is approved. Document deletion removes the file and index. Withdrawing indexing clears the term index and stops later matches. Earlier quoted excerpts remain part of the saved chat history.
 
-The versioned registry lists which routes are active. This build does no project training and uses no external inference provider. Before enabling a provider, record the exact model and variant, license, user-data terms, and review date in the registry.
+The model service receives only the selected code task's text. The local router uses a daily allowance of 40 generation attempts per account and can reserve up to two attempts for a selected task to handle one invalid-format response. A connection retry reuses a reserved run and its persisted result. Search, media, wallet billing, and project training are disabled in this release candidate.

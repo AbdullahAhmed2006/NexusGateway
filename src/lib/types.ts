@@ -63,10 +63,17 @@ export type RouteTask = { id: string; intent: Intent; dependsOn: string[] };
 export type TraceStep = RouteTask & {
   profile: string;
   provider: string;
-  status: "preview" | "blocked";
+  model?: string;
+  status: "preview" | "complete" | "blocked" | "failed";
   durationMs: number;
   detail: string;
 };
+
+export type TaskResult = { taskId: string; intent: Intent; summary: string } & (
+  { kind: "code"; language: string; code: string }
+  | { kind: "evidence"; source: { id: string; name: string; excerpt: string } }
+  | { kind: "notice" }
+);
 
 export type RouteTrace = { version: string; manual: Intent | null; steps: TraceStep[] };
 export type Turn = {
@@ -74,6 +81,7 @@ export type Turn = {
   prompt: string;
   answer: string;
   trace: RouteTrace;
+  results?: TaskResult[] | null;
   created_at: string;
 };
 

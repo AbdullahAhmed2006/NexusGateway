@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, json, RequestError } from "../lib/client";
 import { receiveEvents } from "../lib/sse";
-import type { Intent, Thread, TraceStep, Turn } from "../lib/types";
+import type { Intent, TaskResult, Thread, TraceStep, Turn } from "../lib/types";
 
 type Run = { threadId: string; requestId: string; prompt: string; intent: Intent | null; needsThread: boolean };
 
@@ -109,6 +109,10 @@ export function useWorkspace(checkSession: () => Promise<void>) {
           output.turn = { ...output.turn, trace: { ...output.turn.trace, steps: [...output.turn.trace.steps, data as TraceStep] } };
         } else if (output.turn && type === "delta") {
           output.turn = { ...output.turn, answer: output.turn.answer + (data as { text: string }).text };
+        } else if (output.turn && type === "results") {
+          output.turn = { ...output.turn, results: data as TaskResult[] };
+        } else if (type === "error") {
+          throw new RequestError(503, (data as { message: string }).message);
         }
         if (output.turn) setPartial(output.turn);
       });

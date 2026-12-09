@@ -7,7 +7,8 @@
     "demo": "next dev --hostname 127.0.0.1",
     "build": "next build",
     "start": "next start",
-    "verify:sprint1": "node scripts/verify-sprint1.mjs"
+    "verify:sprint1": "node scripts/verify-sprint1.mjs",
+    "verify:hosted": "node scripts/verify-hosted.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.6.3",

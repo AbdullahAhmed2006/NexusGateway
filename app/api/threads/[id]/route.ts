@@ -22,7 +22,7 @@ export function GET(_request: Request, { params }: Context) {
       const cached = await readHistory(ownerId, thread.id, thread.revision);
       if (cached) return { thread, turns: cached, source: "cache" };
       const turns = await sql.query<Turn>(`
-        SELECT request_id, prompt, answer, trace, created_at FROM nexus.turns
+        SELECT request_id, prompt, answer, trace, results, created_at FROM nexus.turns
         WHERE owner_id = $1 AND thread_id = $2 ORDER BY seq ASC
       `, [ownerId, thread.id]);
       await writeHistory(ownerId, thread.id, thread.revision, turns);

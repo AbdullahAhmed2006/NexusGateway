@@ -201,6 +201,33 @@ export async function acceptLocalLink(token: string | null, purpose: string | nu
   return "reset";
 }
 
+export async function acceptEmailLink(token: string, purpose: string, request: Request) {
+  if (localMode) return acceptLocalLink(token, purpose, request);
+  if (!/^[a-zA-Z0-9_-]{24,128}$/.test(token) || (purpose !== "verify" && purpose !== "reset")) {
+    return "invalid-link";
+  }
+
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase.auth.verifyOtp({
+    token_hash: token, type: purpose === "reset" ? "recovery" : "email",
+  });
+  if (error || !data.user?.email_confirmed_at) return "invalid-link";
+  const user = data.user;
+  const db = await database();
+  if (purpose === "verify") {
+    await db.transaction((sql) => verifiedAccount(sql, user));
+    await supabase.auth.signOut({ scope: "local" });
+    return "verified";
+  }
+
+  const session = await db.transaction(async (sql) => {
+    const account = await verifiedAccount(sql, user);
+    return newSession(sql, account.id, "reset", request.headers.get("user-agent") ?? "Unknown browser");
+  });
+  await setSessionCookie(session);
+  return "reset";
+}
+
 export async function acceptHostedCallback(request: Request) {
   if (localMode) return "oauth-unavailable";
   const query = new URL(request.url).searchParams;
@@ -225,13 +252,9 @@ export async function updatePassword(input: Record<string, unknown>) {
   const password = validPassword(input.password, true);
   const session = await requireSession(["reset"]);
   await limitAttempts("password update", session.id, 5, 900);
-  if (!localMode) {
-    const supabase = await createServerSupabaseClient();
-    const { data } = await supabase.auth.getUser();
-    if (data.user?.id !== session.owner_id) throw new HttpError(401, "Request a new password reset link.");
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) throw new HttpError(400, "This password could not be set. Choose a different password.");
-    await supabase.auth.signOut({ scope: "global" });
+  const supabase = localMode ? null : await createServerSupabaseClient();
+  if (supabase && (await supabase.auth.getUser()).data.user?.id !== session.owner_id) {
+    throw new HttpError(401, "Request a new password reset link.");
   }
   const hash = localMode ? await hashPassword(password) : null;
   const db = await database();
@@ -241,9 +264,14 @@ export async function updatePassword(input: Record<string, unknown>) {
       UPDATE nexus.sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING id
     `, [session.id]);
     if (!active) throw new HttpError(409, "Request a new password reset link.");
+    if (supabase) {
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw new HttpError(400, "The provider could not set that password. Choose a different password or request a new link.");
+    }
     if (hash) await sql.query("UPDATE nexus.accounts SET password_hash = $1 WHERE id = $2", [hash, session.owner_id]);
     await sql.query("UPDATE nexus.sessions SET revoked_at = now() WHERE owner_id = $1 AND revoked_at IS NULL", [session.owner_id]);
     await sql.query("DELETE FROM nexus.auth_links WHERE owner_id = $1 AND purpose = 'reset'", [session.owner_id]);
   });
+  if (supabase) await supabase.auth.signOut({ scope: "global" }).catch(() => null);
   await notifyAccount(session.email, "Your Nexus Gateway password changed", "Your password changed and your Nexus Gateway sessions were signed out.");
 }

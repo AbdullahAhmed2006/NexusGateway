@@ -22,14 +22,14 @@ async function call(path, { client = guest, method = "GET", data, status = 200, 
   if (data && !isMultipart) headers["Content-Type"] = "application/json";
   const response = await fetch(new URL(path, base), {
     headers, method, body: isMultipart ? data : data && JSON.stringify(data),
-    redirect: "manual", signal: AbortSignal.timeout(25000),
+    redirect: "manual", signal: AbortSignal.timeout(60_000),
   });
   assert.equal(response.status, status, method + " " + path.split("?")[0]);
   const cookie = response.headers.get("set-cookie");
   if (cookie) client.cookie = cookie.split(";")[0];
   if (stream) {
     assert.match(response.headers.get("content-type"), /^text\/event-stream\b/);
-    return (await response.text()).trim().split("\n\n").map((frame, index) => {
+    return (await response.text()).trim().split("\n\n").filter((frame) => frame.startsWith("id: ")).map((frame, index) => {
       const [id, event, payload] = frame.split("\n");
       assert.equal(id, "id: " + (index + 1));
       return { event: event.slice(7), data: JSON.parse(payload.slice(6)) };
@@ -150,8 +150,14 @@ await test("UI-01, IR-04 and UI-06 ordered SSE and idempotent retry", async () =
     body: JSON.stringify({ requestId: cutRequestId, prompt: "Write a CSS example" }),
   });
   const reader = response.body.getReader();
-  assert.match(new TextDecoder().decode((await reader.read()).value), /event: turn/);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /event: turn|: processing/);
   await reader.cancel();
+  const savedPath = "/api/threads/" + threadId;
+  const stopAt = Date.now() + 48_000;
+  while (!(await call(savedPath, { client: a })).turns.some((turn) => turn.request_id === cutRequestId)) {
+    assert.ok(Date.now() < stopAt, "A disconnected request should finish and save its response");
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
   assert.equal((await run("Write a CSS example", cutRequestId)).at(-1).event, "done");
   const history = await call("/api/threads/" + threadId, { client: a });
   assert.equal(history.turns.length, 2);
@@ -266,4 +272,50 @@ await test("IR-06 versioned model registry and retirement", async () => {
   assert.ok(models.some((entry) => !entry.active && entry.status === "retired"));
 });
 
-console.log(passes + " local verification groups passed.");
+await test("DP-07 provider privacy defaults and authenticated preferences", async () => {
+  await call("/api/routing-preferences", { status: 401 });
+  const before = await call("/api/routing-preferences", { client: b });
+  assert.equal(before.preference.allow_remote, false);
+  await patch("/api/routing-preferences", { allowRemote: "yes" }, b, 400);
+  if (!before.providers.some((provider) => provider.environment === "external" && provider.active)) {
+    await patch("/api/routing-preferences", { allowRemote: true }, b, 409);
+  }
+  assert.equal((await patch("/api/routing-preferences", { allowRemote: false }, b)).preference.allow_remote, false);
+});
+
+await test("IR-07 and IR-08 oversized plan rejection and clarification without model usage", async () => {
+  const { thread } = await post("/api/threads", { title: "Routing verification" }, b, 201);
+  threadId = thread.id;
+  const limit = (await call("/api/routing-preferences", { client: b })).callsReserved;
+  await post("/api/threads/" + threadId + "/turns", {
+    requestId: randomUUID(), prompt: Array(9).fill("Write Python code").join(" and then "),
+  }, b, 422);
+  const result = await run("Do the thing please", randomUUID(), b);
+  assert.equal(result[0].data.trace.steps.length, 0);
+  assert.match(result.filter((frame) => frame.event === "delta").map((frame) => frame.data.text).join(""), /Which task/);
+  assert.equal((await call("/api/routing-preferences", { client: b })).callsReserved, limit);
+});
+
+if (process.env.NEXUS_VERIFY_MODEL === "1") {
+  await test("IR-04, IR-05, IR-06 and UI-06 real Ollama code, ordered results and single persisted run", async () => {
+    const prompt = "Write a short Python function named square that returns the square of an integer.";
+    const requestId = randomUUID();
+    const before = await call("/api/routing-preferences", { client: b });
+    const result = await run(prompt, requestId, b);
+    const routes = result.filter((frame) => frame.event === "trace").map((frame) => frame.data);
+    assert.equal(routes[0].provider, "Ollama");
+    assert.equal(routes[0].model, "gemma4:e4b");
+    assert.equal(routes[0].status, "complete", routes[0].detail);
+    const code = result.find((frame) => frame.event === "results").data[0];
+    assert.equal(code.language, "python");
+    assert.match(code.code, /def square\(/);
+    assert.equal(result.at(-1).event, "done");
+    assert.deepEqual(await run(prompt, requestId, b), result);
+    const after = await call("/api/routing-preferences", { client: b });
+    assert.equal(after.callsReserved - before.callsReserved, 2);
+    const history = await call("/api/threads/" + threadId, { client: b });
+    assert.deepEqual(history.turns.filter((turn) => turn.request_id === requestId).map((turn) => turn.results[0]), [code]);
+  });
+}
+
+console.log(passes + " verification groups passed against the loopback server.");

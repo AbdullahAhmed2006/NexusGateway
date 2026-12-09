@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MailCheck } from "lucide-react";
 import { Notice } from "@/src/components/Notice";
 import { api, errorMessage, json } from "@/src/lib/client";
@@ -10,9 +10,13 @@ export default function ConfirmLink() {
   const [link, setLink] = useState<{ token: string | null; purpose: string | null } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const parsed = useRef(false);
   useEffect(() => {
+    if (parsed.current) return;
+    parsed.current = true;
     const params = new URLSearchParams(window.location.hash.slice(1));
     setLink({ token: params.get("token"), purpose: params.get("purpose") });
+    window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
   async function confirm() {

@@ -1,4 +1,4 @@
-import { acceptLocalLink, resendVerification } from "@/src/lib/server/identity";
+import { acceptEmailLink, resendVerification } from "@/src/lib/server/identity";
 import { body, handle, HttpError, privateJson, sameOrigin, text } from "@/src/lib/server/http";
 
 export function POST(request: Request) {
@@ -6,7 +6,7 @@ export function POST(request: Request) {
     sameOrigin(request);
     const input = await body(request);
     if (input.token !== undefined) {
-      const result = await acceptLocalLink(text(input.token, 128), text(input.purpose, 32), request);
+      const result = await acceptEmailLink(text(input.token, 128), text(input.purpose, 32), request);
       if (result === "invalid-link") throw new HttpError(400, "This link is invalid, has expired, or has already been used.");
       return privateJson({ result });
     }

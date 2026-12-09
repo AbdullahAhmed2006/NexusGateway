@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Archive, ArrowUp, CircleStop, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { Archive, ArrowUp, CircleStop, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
 import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
+import { WorkspaceInspector } from "../components/WorkspaceInspector";
 import type { Intent, Thread, TraceStep, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
@@ -54,10 +55,10 @@ function Trace({ steps, version }: { steps: TraceStep[]; version: string }) {
         {steps.map((step, index) => <li key={step.id} className="rounded-lg border border-white/[0.07] bg-canvas/65 px-3 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium capitalize"><GitBranch size={15} className="text-indigo-300" /> {step.intent}</span>
-            <span className={`text-xs capitalize ${step.status === "blocked" ? "text-amber-200" : "text-emerald-200"}`}>{step.status} · {step.durationMs} ms</span>
+            <span className={`text-xs capitalize ${["blocked", "failed"].includes(step.status) ? "text-amber-200" : "text-emerald-200"}`}>{step.status} · {step.durationMs} ms</span>
           </div>
           <p className="mt-1 text-xs text-zinc-300">{step.detail}{step.dependsOn.length ? ` · After step ${steps.findIndex((item) => item.id === step.dependsOn[0]) + 1}` : index ? " · Independent step" : ""}</p>
-          <p className="mt-1 break-all font-mono text-[11px] text-zinc-400">{step.provider} · {step.profile}</p>
+          <p className="mt-1 break-all font-mono text-[11px] text-zinc-400">{step.provider}{step.model ? ` · ${step.model}` : ""} · {step.profile}</p>
         </li>)}
       </ol>
     </details>
@@ -70,6 +71,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState("");
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [inspector, setInspector] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const visible = partial && !turns.some((turn) => turn.request_id === partial.request_id) ? [...turns, partial] : turns;
@@ -90,9 +92,12 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {thread && <div className="border-b border-white/[0.06] px-4 py-2.5 sm:px-7">
+      <div className="border-b border-white/[0.06] px-4 py-2.5 sm:px-7">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
-          {renaming ? (
+          <button type="button" className={secondaryButton} aria-expanded={inspector} onClick={() => setInspector(!inspector)}>
+            <Files size={14} /> Inspector
+          </button>
+          {thread && (renaming ? (
             <form className="flex w-full flex-wrap items-center gap-2" onSubmit={(event) => {
               event.preventDefault();
               void onThreadUpdate({ title }).then(() => setRenaming(false), () => null);
@@ -112,9 +117,10 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
               <button className={solidButton} onClick={() => void onThreadUpdate({ archived: true }).catch(() => null)}>Confirm archive</button>
               <button className={secondaryButton} onClick={() => setConfirmArchive(false)}>Cancel</button>
             </> : <button className={secondaryButton} disabled={busy || loading} onClick={() => setConfirmArchive(true)}><Archive size={14} /> Archive</button>}
-          </>}
+          </>)}
         </div>
-      </div>}
+      </div>
+      {inspector && <WorkspaceInspector latest={visible.at(-1)} busy={busy} onClose={() => setInspector(false)} />}
       <div className="min-h-0 flex-1 overflow-y-auto" ref={scroll}>
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-5 sm:px-7 sm:py-8">
           {loading && <p role="status" className="text-sm text-zinc-400">Loading conversation…</p>}
@@ -135,9 +141,21 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             {visible.map((turn) => <article key={turn.request_id} className="min-w-0 space-y-4">
               <div className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
               <div className="rounded-2xl border border-white/[0.07] bg-surface p-3.5 sm:p-5">
-                <p className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway <span className="text-xs font-normal text-zinc-400">Local preview</span></p>
-                <div className="space-y-3">{showAnswer(turn.answer)}
+                <p className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway</p>
+                <div className="space-y-3">{turn.results?.length ? turn.results.map((result) => (
+                  <section key={result.taskId} className="space-y-2">
+                    {turn.results!.length > 1 && <h3 className="text-xs font-semibold capitalize text-indigo-200">{result.intent}</h3>}
+                    <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{result.summary}</p>
+                    {result.kind === "code" && <CodeBlock code={result.code} language={result.language} />}
+                    {result.kind === "evidence" && <blockquote className="space-y-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm">
+                      <cite className="block break-words font-medium not-italic text-indigo-200">{result.source.name}</cite>
+                      <p className="whitespace-pre-wrap break-words text-zinc-300">{result.source.excerpt}</p>
+                    </blockquote>}
+                  </section>
+                )) : showAnswer(turn.answer)}
                   <Trace steps={turn.trace.steps} version={turn.trace.version} />
+                  {!busy && turn.trace.steps.some((step) => step.status === "failed" || step.status === "blocked") &&
+                    <button type="button" className={secondaryButton} onClick={() => { setPrompt(turn.prompt); setIntent(turn.trace.manual ?? "auto"); textarea.current?.focus(); }}><Pencil size={14} /> Revise prompt</button>}
                 </div>
               </div>
             </article>)}
@@ -169,7 +187,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                 : <button className={solidButton} disabled={!prompt.trim() || loading} type="submit"><ArrowUp size={16} /> Send</button>}
             </div>
           </div>
-          <p className="text-center text-[11px] text-zinc-400">{onlineMode === "local" ? "Local classroom demo" : "Hosted account · local routing preview"} · Conversations are saved to your account.</p>
+          <p className="text-center text-[11px] text-zinc-400">{onlineMode === "local" ? "Local workspace" : "Hosted workspace"} · Conversations are saved to your account.</p>
         </form>
       </div>
     </main>

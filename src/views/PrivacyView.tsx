@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { FileCheck2, ScanSearch, ShieldCheck } from "lucide-react";
 import { Notice } from "../components/Notice";
+import { ProviderPreference } from "../components/ProviderPreference";
 import { api, dateLabel, errorMessage, json } from "../lib/client";
 import type { ConsentEvent, ConsentPurpose, View } from "../lib/types";
 import { secondaryButton, solidButton } from "../lib/ui";
@@ -63,10 +64,11 @@ export function PrivacyView({ onNavigate }: { onNavigate: (view: View) => void }
             </section>
           );
         })}
+        <ProviderPreference />
         <section className="space-y-3 rounded-xl border border-white/[0.08] bg-surface p-4">
           <h3 className="font-medium">Content rights</h3>
           <p className="text-sm text-zinc-400">Upload material you own or have permission to use. You retain your existing rights in your files. You may reuse local demo examples subject to third-party rights in material you supply.</p>
-          <p className="text-sm text-zinc-400">The routing preview runs locally. Supabase and Upstash can support a hosted installation when configured. This build sends no prompts to an external model.</p>
+          <p className="text-sm text-zinc-400">Your provider preference applies separately from document indexing and training consent.</p>
           <button className={secondaryButton} onClick={() => onNavigate("knowledge-base")}>Manage documents</button>
         </section>
         {Boolean(policy?.history.length) && <details className="rounded-xl border border-white/[0.08] bg-surface p-4">

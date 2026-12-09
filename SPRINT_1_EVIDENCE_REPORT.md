@@ -1,49 +1,81 @@
-# Nexus Gateway Sprint 1 verification
+# Nexus Gateway release verification
 
-Verified on 9 December 2026 in Pakistan Standard Time. The production build ran locally on Windows with Node.js 24.14.0, Next.js 16.5.1, React 19.3.1, Tailwind CSS 3.4.19, and embedded PostgreSQL through PGlite 0.6.3. Test accounts used reserved `example.test` addresses.
+## Current status
 
-## Build and execution
+Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira on 9 December 2026. The GitHub repository had no public deployment record or configured homepage. Vercel and Supabase requested sign-in. The workspace ran on Windows against loopback at port 3000 with Next.js 16.5.1, Node.js 24.14.0, local PostgreSQL via PGlite, and Ollama 0.40.6.
 
-- `npm run build` passed the production build and TypeScript checks.
-- `npm run verify:sprint1` passed all 13 API verification groups against the local production build.
-- Chrome 158.0.8127.108 and Microsoft Edge 158.0.4370.61 passed the browser walkthrough at 360, 768, and 1440 px. The walkthrough covered account creation, email confirmation, sign-in, help search, chat streaming, code copy and download, thread rename and pin, reload, navigation, and document upload.
-- The production dependency audit reported zero advisories. A scan for local secret values in browser JavaScript found zero matches. Production file trace manifests excluded local data and environment files.
+A hosted-mode smoke check returned the sign-in page, enforced anonymous access boundaries, disabled the demo inbox, and returned `503` from `/api/ready` with live provider configuration absent. There is no verified production URL. Jira statuses track development and review and cannot establish a production release.
 
-## Sprint 1 acceptance evidence
+## Current build evidence
 
-| Product backlog | Jira | Verified in this build | Remaining acceptance |
+- `npm run build` passed compilation and TypeScript checks. The production dependency audit returned zero advisories.
+- `NEXUS_VERIFY_MODEL=1 npm run verify:sprint1` passed 16 verification groups against the loopback production build. The suite used distinct synthetic accounts. The real Gemma 4 call returned a typed Python function and its route trace. Retrying the same request replayed the saved result without reserving another model call.
+- A separate PostgreSQL migration test exercised the restricted runtime role, profile provisioning, and tenant-scoped routing preferences. A direct document read outside the owner role was denied.
+- In Chrome the inspector stayed usable during a real code request. Closing and reopening it during generation preserved the result. The inspector changed to Saved and the trace named `gemma4:e4b`.
+
+## Sprint 1 stories
+
+| Story | Jira | Development evidence | Pending production evidence |
 | --- | --- | --- | --- |
-| AM-01 | SCRUM-52 | Two accounts verified using single-use email links. Weak passwords, invalid addresses, and pre-verification access were rejected. A repeated signup retained the original password and profile. | Hosted Supabase registration and email delivery. |
-| AM-02 | SCRUM-53 | Signed session, protected access, invalid cookie and wrong password rejection, cross-origin write rejection, and session revocation. | Peer review. |
-| AM-03 | SCRUM-55 | Configurable Supabase PKCE route and a fixed application callback. | Enable Google and GitHub in Supabase and test successful, cancelled, and rejected redirects. |
-| AM-04 | SCRUM-54 | QR enrollment, bad-code rejection, TOTP replay denial, and protected workspace behind the authenticator challenge. | Peer review. |
-| AM-05 | SCRUM-58 | Unicode display name and bio persisted. PNG upload was decoded and re-encoded. Invalid image data and other-owner access were rejected. | Peer review. |
-| AM-06 | SCRUM-57 | Matching reset responses for known and unknown accounts, one-time reset link, new password, notification, and revocation of earlier sessions. | Hosted mail delivery and configured OTP expiry. |
-| AM-07 | SCRUM-56 | Review owned devices, revoke one or all, and reject the revoked device and cross-account revocation. | Peer review. |
-| AM-08 | SCRUM-61 | Ten recovery codes issued once. Password plus a fresh recovery code started mandatory re-enrollment, revoked other sessions, and notified the account. Code replay failed. | Peer review. |
-| UI-01 | SCRUM-60 | Ordered SSE events, interruption and replay with the same request ID, and responsive browser flow. | Peer review against the interaction flows. |
-| UI-02 | SCRUM-59 | Safe text rendering, syntax highlighting and line numbers, raw clipboard content, and downloaded source. | Peer review. |
-| UI-05 | SCRUM-64 | Search and examples available from sign-in. Help covers account access, documents, permissions, audio fallback, planned billing, and removal. | Peer review. |
-| DP-01 | SCRUM-63 | Versioned permissions for ingestion, indexing, and training. Withdrawal removed term indexes and blocked later matching. | Peer review. |
-| DP-02 | SCRUM-62 | Two accounts exercised owner boundaries on threads, document operations, avatars, and sessions. SQL applies owner row-level policies to workspace data. | Hosted service isolation. Chroma, wallets, and external job stores remain outside this build. |
-| DP-03 | SCRUM-65 | Signed HTTP-only cookies, separated derived keys for signing and TOTP encryption, TLS configuration for hosted database connections, and a client build and file trace check. | Underlying hosted at-rest encryption and negotiated service TLS. |
-| DP-05 | SCRUM-66 | Content rights notice, upload-rights acknowledgement, and independent training consent. Training remains disabled. | Review external provider data terms before activation. |
-| SM-01 | SCRUM-69 | Ordered history from PostgreSQL on another device, cache hit, and database fallback after cache revision changed. | Live Upstash loss and P95 latency measurement. |
-| SM-06 | SCRUM-67 | Create, search, rename, pin, and archive. Search excluded archived and other-owner threads. | Peer review. |
-| NFR-04 | SCRUM-68 | Chrome and Edge browser walkthrough passed. Help offers a typed alternative for audio input. | Firefox browser download failed. Safari and microphone input require further testing. |
-| NFR-05 | SCRUM-70 | Local execution uses the packages below. Search, media, and external inference providers are inactive. | Review the exact license and terms of each model variant before activation. |
+| AM-01 Email registration | SCRUM-52 | Email and minimum password validation, one-time verification, duplicate-safe profile creation. Hosted confirmation supports cross-device token links. | Supabase project and inbox delivery. |
+| AM-02 Secure sign-in | SCRUM-53 | Signed sessions, owner-scoped resources, revocation and negative checks. | Hosted end-to-end sign-in. |
+| AM-03 Federated sign-in | SCRUM-55 | Google and GitHub PKCE initiation and fixed callback. | Provider credentials, successful and cancelled journeys, and live account linking. |
+| AM-04 Authenticator | SCRUM-54 | QR enrollment, authenticator-only challenge, bad-code and replay rejection. | Hosted enrollment and challenge. |
+| AM-05 Profile and avatar | SCRUM-58 | Unicode profile, file validation, private avatar and two-account check. | Hosted database and image flow. |
+| AM-06 Password reset | SCRUM-57 | Non-enumerating response, single-use link, new password, revocation and notification. Hosted reset has a separate recovery-token path. | Supabase email delivery and expiry, HTTPS recovery, and notification delivery. |
+| AM-07 Session review | SCRUM-56 | View devices and revoke one or all. Owner and revocation checks. | Second device on the hosted site. |
+| AM-08 Two-factor recovery | SCRUM-61 | Ten codes, one-time redemption, notification, and mandatory TOTP re-enrollment. | Hosted mail and re-enrollment. |
+| UI-01 Streaming workspace | SCRUM-60 | Ordered SSE, persisted results after a lost connection, and desktop/mobile workspace. | HTTPS streaming through the selected host. |
+| UI-02 Code blocks | SCRUM-59 | Highlighting, line numbers, raw copy, and source download. Real model code remains typed source data. | Browser acceptance on the hosted build. |
+| UI-05 Help and examples | SCRUM-64 | Searchable pages before authentication. | Hosted walkthrough. |
+| DP-01 Purpose-specific consent | SCRUM-63 | Versioned consent with owner-scoped upload, match and withdrawal checks. | Hosted database and retention check. |
+| DP-02 Tenant isolation | SCRUM-62 | Owner checks and RLS for threads, preferences, documents, profiles, and avatars. Tested separate runtime role and owner role. | Hosted Redis and data-service isolation. Chroma, wallets, and external job stores remain outside this release candidate. |
+| DP-03 Encryption and secrets | SCRUM-65 | TLS configuration, restricted database role, signed cookies, encrypted factor secrets, and browser security headers. | Negotiated TLS, hosted at-rest controls and deployment secret scans. |
+| DP-05 Content rights | SCRUM-66 | Rights notice, explicit upload acknowledgement, separate training consent. | External provider data-use agreements before authorization. |
+| SM-01 Persistent history | SCRUM-69 | Ordered history, local cache miss and reload on another authenticated session. | Live Upstash cache loss and P95 target. |
+| SM-06 Thread organization | SCRUM-67 | Create, rename, pin, search, and archive with ownership. | Hosted multi-device walkthrough. |
+| NFR-04 Browser compatibility | SCRUM-68 | Prior build passed Chrome and Edge at 360, 768 and 1440 pixels. | Firefox and Safari checks plus hosted browser matrix. |
+| NFR-05 Approved integrations | SCRUM-70 | Pinned Gemma model, separated provider configuration and an opt-in fallback. Installed Ollama model reports Apache-2.0. | Service terms and licensed model inventory for the actual deployment. |
 
-## Selected Sprint 2 evidence
+## Sprint 1 implementation tasks
 
-- The registry returns an active and a retired profile with explicit version, provider, capability, limits, environment, billing, and review date.
-- Local rules assign code, document, search, and media intents. A compound prompt exposes ordered steps, dependencies, provider availability, elapsed time, and error reasons. Search and media requests report unavailable providers before sending data.
-- An interrupted response can retry with the same request ID. A changed prompt requires a new request ID. In live verification a retry produced one persisted response.
-- The local rules and plan validation support the demo. Model accuracy and latency against held-out data, durable distributed dispatch, and provider benchmarking remain separate Sprint 2 acceptance work.
+| Jira | Task | Current verification |
+| --- | --- | --- |
+| SCRUM-8 | Reproducible setup and migrations | Production build and SQL for the local and least-privilege paths. Hosted migration execution pending. |
+| SCRUM-9 | Signup and verification screens | Working loopback screens. Confirmation links mask the token after opening. |
+| SCRUM-10 | Supabase registration | Callback and token implementation present. Live signup, email, and confirmation pending. |
+| SCRUM-11 | JWT and session guard | Local signed-session and rejection tests. Hosted cookie and redirect test pending. |
+| SCRUM-12 | Protected workspace shell | Local sign-in and protected workspace endpoints pass. |
+| SCRUM-13 | OAuth | Both provider flows wired. Live IDP configuration and testing pending. |
+| SCRUM-14 | Authenticator enrollment | QR enrollment, required challenge, and replay checks pass locally. |
+| SCRUM-15 | Profile and avatar | Edits, PNG validation and unauthorized reads checked locally. |
+| SCRUM-16 | Password reset and notifications | Local reset passes. Live Supabase mail and SMTP notices pending. |
+| SCRUM-17 | Session review and revocation | Device list, individual revocation and sign out everywhere checked locally. |
+| SCRUM-18 | Recovery codes | Protected one-time codes and forced re-enrollment checked locally. |
+| SCRUM-19 | Consent interface | Settings and purpose controls present. |
+| SCRUM-20 | Consent enforcement | Versioned writes and withdrawal block verified locally. |
+| SCRUM-21 | Owner isolation | Two-account checks and restricted PostgreSQL role tested. Hosted data services pending. |
+| SCRUM-22 | TLS and secret protection | Server-only configuration and HTTPS enforcement present. Hosted service evidence pending. |
+| SCRUM-34 | History and Redis recovery | Database fallback verified locally. Hosted Redis and latency target pending. |
+| SCRUM-39 | Thread organization | Local durable create, rename, pin, search, archive and reload. |
+| SCRUM-44 | Ordered SSE workspace | Local ordered events and interrupted response recovery. Hosted proxy behavior pending. |
+| SCRUM-45 | Code display and raw copy | Typed code plus existing highlighter and raw-code export. |
+| SCRUM-47 | Figma interaction flows | Prior FigJam reference attached to Jira. Team design sign-off pending. |
+| SCRUM-50 | UI, streaming and errors | Automated local cases and prior Chromium walkthrough. Hosted browsers and outstanding Firefox/Safari coverage pending. |
 
-## Integration catalog
+## Sprint 2 delivery slice
 
-Reviewed package metadata on 9 December 2026. PGlite, Sharp, and Tailwind's published packages provide the local database, image handling, and styling. PGlite and Sharp publish Apache-2.0 licenses. Tailwind, Next.js, React, Prism, JOSE, OTPAuth, QRCode, pg, Supabase JS, and Upstash Redis JS publish MIT licenses. Nodemailer publishes MIT-0. Hosted Supabase Auth, Upstash, SMTP, and OAuth clients require configured services and a project review of service terms.
+The selected slice contains eight of the 15 stories and seven corresponding implementation tasks including the coding adapter.
 
-The routing registry uses no Llama or FLUX model. The Llama community license and individual FLUX variant terms must be reviewed before enabling those models. [Llama model license](https://www.llama.com/llama-downloads/) · [FLUX.1 dev](https://huggingface.co/black-forest-labs/FLUX.1-dev) · [FLUX.1 schnell](https://huggingface.co/black-forest-labs/FLUX.1-schnell)
+| Jira story | Application work | Remaining verification |
+| --- | --- | --- |
+| SCRUM-71 IR-06 | Versioned registry with pinned model digest, installed-model check, retired profile and bounded output. | Model verification on the hosted service. |
+| SCRUM-75 IR-07 | Owner-checked plans reject unknown intents, excessive fan-out, out-of-order dependencies and more than eight tasks. Model calls reserve allowance before dispatch. | Hosted quota and policy verification. |
+| SCRUM-76 IR-04 | Trace reports the service, model, version, duration, blocked reason and dependencies. The trace itself carries no source prompt or credentials. | Hosted trace. |
+| SCRUM-77 IR-08 | Clarification before generation. One format repair for invalid structured output. Provider availability and consent constrain fallback. | Demonstrate live remote fallback and any future model-based planner's repair. |
+| SCRUM-78 IR-05 | Persist task results as separate typed code, document evidence, and notices, and assemble results in task order. | Hosted stream and result persistence. |
+| SCRUM-83 UI-03 | Collapsible inspector with current run status, verified document excerpts, suggested code, and owned document state. | Hosted browser walkthrough. |
+| SCRUM-85 DP-07 | On-premises default and explicit external endpoint authorization bound to the provider and digest. | Real external service approval and data-flow verification. |
+| SCRUM-86 UI-06 | Durable reservation and replay using the same request ID. An edited prompt opens a new run. Model allowances do not increment for replay. | Hosted disconnect, quota and retry verification. Wallet billing remains outside the slice. |
 
-Jira review status records readiness for peer review. Acceptance by a teammate or supervisor is still pending.
+Implementation tasks included SCRUM-26, SCRUM-29, SCRUM-30, SCRUM-31, SCRUM-32, SCRUM-33 and SCRUM-46. Benchmarked routing by free and Pro cost, held-out model accuracy, Redis Streams worker dispatch, and advanced fact memory remain outside this slice.

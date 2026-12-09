@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
-export const localMode = process.env.NEXUS_MODE === "local"
-  || (!process.env.NEXUS_MODE && process.env.NODE_ENV !== "production");
+export const localMode = !process.env.VERCEL && (process.env.NEXUS_MODE === "local"
+  || (!process.env.NEXUS_MODE && process.env.NODE_ENV !== "production"));
 
 export function localDataPath(...parts: string[]) {
   return join(/* turbopackIgnore: true */ process.cwd(), ".nexus-local", ...parts);
@@ -9,7 +9,8 @@ export function localDataPath(...parts: string[]) {
 
 export function appOrigin() {
   const url = new URL(process.env.NEXUS_APP_URL ?? "http://127.0.0.1:3000");
-  if (!localMode && url.protocol !== "https:") {
+  if (!localMode && (url.protocol !== "https:" || isLoopback(url.hostname)
+    || url.username || url.password || url.pathname !== "/" || url.search || url.hash)) {
     throw new Error("Hosted mode requires an HTTPS application origin.");
   }
   if (localMode && !isLoopback(url.hostname)) {
