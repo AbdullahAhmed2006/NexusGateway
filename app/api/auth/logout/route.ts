@@ -1,26 +1,21 @@
-import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/src/lib/supabase/server";
-import { revokeRedisSession } from "@/src/lib/auth/jwt-guard";
-import { isSupabaseConfigured } from "@/src/lib/supabase/client";
+import { database } from "@/src/lib/server/db";
+import { handle, privateJson, sameOrigin } from "@/src/lib/server/http";
+import { clearSessionCookie, currentSession } from "@/src/lib/server/session";
+import { localMode } from "@/src/lib/server/settings";
 
-export async function POST(request: Request) {
-  try {
-    const authHeader = request.headers.get("authorization");
-    const { userId } = await request.json().catch(() => ({ userId: "" }));
-
-    if (authHeader && authHeader.startsWith("Bearer ")) {
-      const token = authHeader.replace("Bearer ", "").trim();
-      await revokeRedisSession(userId || "anonymous", token);
+export function POST(request: Request) {
+  return handle(async () => {
+    sameOrigin(request);
+    const session = await currentSession();
+    if (session) {
+      const db = await database();
+      await db.query("UPDATE nexus.sessions SET revoked_at = now() WHERE id = $1", [session.id]);
     }
-
-    if (isSupabaseConfigured) {
-      const supabase = createServerSupabaseClient();
-      await supabase.auth.signOut();
+    await clearSessionCookie();
+    if (!localMode) {
+      await createServerSupabaseClient().then((supabase) => supabase.auth.signOut({ scope: "local" })).catch(() => null);
     }
-
-    return NextResponse.json({ success: true, message: "Logged out and session revoked." });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal Server Error";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+    return privateJson({ signedOut: true });
+  });
 }

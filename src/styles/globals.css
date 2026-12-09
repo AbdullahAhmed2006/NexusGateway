@@ -4,8 +4,8 @@
 
 /* Matte black design tokens. tailwind.config.ts maps these to bg-canvas and bg-surface. */
 :root {
-  --ng-canvas: #09090b; /* app background, sidebar */
-  --ng-surface: #121214; /* cards, composer, panels */
+  --ng-canvas: #0e0f14;
+  --ng-surface: #171820;
   color-scheme: dark;
 }
 
@@ -14,3 +14,19 @@ body {
   margin: 0;
   background: var(--ng-canvas);
 }
+
+button, a, input, select, textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: #4f46e5;
+  color: white;
+}
+
+.nexus-code .syntax-keyword, .nexus-code .syntax-selector, .nexus-code .syntax-tag { color: #c4b5fd; }
+.nexus-code .syntax-string, .nexus-code .syntax-attr-value, .nexus-code .syntax-char { color: #a7f3d0; }
+.nexus-code .syntax-number, .nexus-code .syntax-boolean, .nexus-code .syntax-constant { color: #fcd34d; }
+.nexus-code .syntax-function, .nexus-code .syntax-class-name, .nexus-code .syntax-property { color: #93c5fd; }
+.nexus-code .syntax-comment { color: #a1a1aa; }
+.nexus-code .syntax-punctuation, .nexus-code .syntax-operator { color: #d4d4d8; }

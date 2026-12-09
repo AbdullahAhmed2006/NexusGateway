@@ -1,92 +1,49 @@
-import { NextResponse } from "next/server";
-import { verifyJwtAndRedisSession } from "@/src/lib/auth/jwt-guard";
-import { createServerSupabaseClient } from "@/src/lib/supabase/server";
-import { isSupabaseConfigured } from "@/src/lib/supabase/client";
+import sharp from "sharp";
+import { forOwner } from "@/src/lib/server/db";
+import { handle, HttpError, privateJson, sameOrigin } from "@/src/lib/server/http";
+import { requireSession } from "@/src/lib/server/session";
 
-// Allowed MIME types strictly validated for Task S1-9
-const ALLOWED_MIME_TYPES = ["image/png", "image/jpeg", "image/jpg"];
-const MAX_FILE_SIZE_BYTES = 2 * 1024 * 1024; // 2 MB
+export const dynamic = "force-dynamic";
+const maximum = 2 * 1024 * 1024;
 
-export async function POST(request: Request) {
-  try {
-    // 1. Guard check (Task S1-5)
-    const authHeader = request.headers.get("authorization");
-    const guard = await verifyJwtAndRedisSession(authHeader);
-
-    // If running in development without authorization header, allow testing with fallback ID
-    const userId = guard.valid && guard.user ? guard.user.id : "usr_demo";
-
-    // 2. Parse Multipart Form Data
-    const formData = await request.formData();
-    const file = formData.get("avatar") as File | null;
-
-    if (!file) {
-      return NextResponse.json({ error: "No avatar image provided." }, { status: 400 });
-    }
-
-    // 3. Strict MIME Type Validation (Task S1-9)
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      return NextResponse.json(
-        { error: "Invalid file type. Only validated PNG and JPG images are accepted." },
-        { status: 400 }
-      );
-    }
-
-    // 4. File Size Validation (<= 2MB)
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return NextResponse.json(
-        { error: "File exceeds 2 MB limit. Please upload a smaller image." },
-        { status: 400 }
-      );
-    }
-
-    // 5. Upload to Supabase Storage (Task S1-9)
-    if (isSupabaseConfigured) {
-      const supabase = createServerSupabaseClient();
-      const ext = file.type === "image/png" ? "png" : "jpg";
-      const filePath = `${userId}/avatar-${Date.now()}.${ext}`;
-
-      const arrayBuffer = await file.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(filePath, buffer, {
-          contentType: file.type,
-          upsert: true,
-        });
-
-      if (uploadError) {
-        return NextResponse.json({ error: uploadError.message }, { status: 500 });
-      }
-
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from("avatars").getPublicUrl(uploadData.path);
-
-      // Update public.profiles table
-      await supabase
-        .from("profiles")
-        .update({ avatar_url: publicUrl, updated_at: new Date().toISOString() })
-        .eq("id", userId);
-
-      return NextResponse.json({
-        success: true,
-        avatar_url: publicUrl,
-        message: "Avatar updated successfully.",
-      });
-    }
-
-    // Fallback development mode
-    return NextResponse.json({
-      success: true,
-      avatar_url: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150`,
-      message: "Avatar validated & updated (simulated storage upload).",
-      validated_format: file.type,
-      file_size_bytes: file.size,
+export function GET() {
+  return handle(async () => {
+    const { owner_id: ownerId } = await requireSession();
+    const [row] = await forOwner(ownerId, (sql) => sql.query<{ avatar: Uint8Array | null }>(
+      "SELECT avatar FROM nexus.profiles WHERE owner_id = $1", [ownerId],
+    ));
+    if (!row?.avatar) throw new HttpError(404, "No avatar uploaded.");
+    return new Response(Uint8Array.from(row.avatar).buffer, {
+      headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" },
     });
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : "Internal Server Error";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+  });
+}
+
+export function POST(request: Request) {
+  return handle(async () => {
+    sameOrigin(request);
+    const session = await requireSession();
+    if (Number(request.headers.get("content-length")) > maximum + 16_384) {
+      throw new HttpError(413, "Choose a PNG or JPG image up to 2 MB.");
+    }
+    const form = await request.formData().catch(() => null);
+    const file = form?.get("avatar");
+    if (!(file instanceof File) || file.size < 1 || file.size > maximum || !["image/png", "image/jpeg"].includes(file.type)) {
+      throw new HttpError(400, "Choose a PNG or JPG image up to 2 MB.");
+    }
+    let bytes: Buffer;
+    try {
+      const image = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: 20_000_000 });
+      const { format } = await image.metadata();
+      if (format !== (file.type === "image/png" ? "png" : "jpeg")) throw new Error("Unexpected format");
+      bytes = await image.rotate().resize(256, 256, { fit: "cover" }).png().toBuffer();
+    } catch {
+      throw new HttpError(400, "The image could not be read as a valid PNG or JPG.");
+    }
+    const [profile] = await forOwner(session.owner_id, (sql) => sql.query(`
+      UPDATE nexus.profiles SET avatar = $2, avatar_type = 'image/png', updated_at = now()
+      WHERE owner_id = $1 RETURNING display_name AS name, bio, avatar IS NOT NULL AS has_avatar, updated_at
+    `, [session.owner_id, bytes]));
+    return privateJson({ profile });
+  });
 }

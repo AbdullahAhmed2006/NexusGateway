@@ -1,17 +1,10 @@
 import type { Dispatch, SetStateAction } from "react";
 
-/** The five pages reachable from the sidebar once signed in. */
-export type View = "workspace" | "analytics" | "gallery" | "knowledge-base" | "context-migration";
+export type View = "workspace" | "analytics" | "gallery" | "knowledge-base" | "context-migration" | "account" | "privacy" | "help" | "models";
 export type Plan = "free" | "pro";
 export type Range = "24h" | "7d" | "30d";
 export type Kind = "image" | "pdf" | "pptx";
 export type KindFilter = "all" | Kind;
-
-export type Message =
-  { id: number; role: "user"; text: string; files: string[] } | { id: number; role: "assistant"; prompt: string };
-
-/** 0 idle · 1 decomposing · 2 code running · 3 both running · 4 code done */
-export type Stage = 0 | 1 | 2 | 3 | 4;
 
 export type Artifact = {
   id: number;
@@ -25,3 +18,71 @@ export type Artifact = {
 
 export type DownloadState = Record<number, "loading" | "done">;
 export type Setter<T> = Dispatch<SetStateAction<T>>;
+
+export type Profile = {
+  name: string;
+  bio: string;
+  has_avatar: boolean;
+  updated_at: string;
+};
+
+type SessionView = {
+  mode: "local" | "hosted";
+  level: "guest" | "challenge" | "reenroll" | "reset";
+  email?: string;
+} | {
+  mode: "local" | "hosted";
+  level: "full";
+  email: string;
+  ownerId: string;
+  profile: Profile;
+  authenticator: boolean;
+  recoveryCodesRemaining: number;
+};
+export type { SessionView };
+export type SignedIn = Extract<SessionView, { level: "full" }>;
+
+export type DeviceSession = {
+  id: string;
+  device: string;
+  created_at: string;
+  last_seen: string;
+  current: boolean;
+};
+
+export type Thread = {
+  id: string;
+  title: string;
+  pinned: boolean;
+  archived: boolean;
+  updated_at: string;
+};
+
+export type Intent = "code" | "document" | "search" | "media";
+export type RouteTask = { id: string; intent: Intent; dependsOn: string[] };
+export type TraceStep = RouteTask & {
+  profile: string;
+  provider: string;
+  status: "preview" | "blocked";
+  durationMs: number;
+  detail: string;
+};
+
+export type RouteTrace = { version: string; manual: Intent | null; steps: TraceStep[] };
+export type Turn = {
+  request_id: string;
+  prompt: string;
+  answer: string;
+  trace: RouteTrace;
+  created_at: string;
+};
+
+export type ConsentPurpose = "ingestion" | "vectorization" | "training";
+export type ConsentEvent = {
+  id: string;
+  purpose: ConsentPurpose;
+  accepted: boolean;
+  policy_version: string;
+  created_at: string;
+};
+export type DocumentRecord = { id: string; name: string; indexed: boolean; created_at: string };

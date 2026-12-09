@@ -1,402 +1,269 @@
-// ==============================================================================
-// NEXUS GATEWAY - SPRINT 1 VERIFICATION & SECURITY EVIDENCE TEST SUITE
-// Tasks S1-11 (Integration) & S1-12 (Security Evidence)
-// ==============================================================================
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { Secret, TOTP } from "otpauth";
+import sharp from "sharp";
 
-import fs from "fs";
-import path from "path";
+const base = new URL(process.env.NEXUS_TEST_URL || "http://127.0.0.1:3000");
+assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(base.hostname), "Run against the loopback demo.");
+const password = randomBytes(18).toString("base64url");
+const nextPassword = randomBytes(18).toString("base64url");
+const email = "verification-" + randomUUID() + "@example.test";
+const secondEmail = "verification-" + randomUUID() + "@example.test";
+const a = { cookie: "" };
+const b = { cookie: "" };
+const anotherDevice = { cookie: "" };
+const guest = { cookie: "" };
+let passes = 0;
 
-const BASE_URL = process.env.TEST_URL || "http://localhost:3000";
-
-const results = [];
-
-function recordTest(taskId, testName, category, status, expected, actual, evidence) {
-  results.push({
-    taskId,
-    testName,
-    category,
-    status,
-    expected,
-    actual,
-    evidence,
-    timestamp: new Date().toISOString(),
+async function call(path, { client = guest, method = "GET", data, status = 200, stream = false, binary = false } = {}) {
+  const headers = { Origin: base.origin, "User-Agent": "Nexus local verification" };
+  if (client.cookie) headers.Cookie = client.cookie;
+  const isMultipart = data instanceof FormData;
+  if (data && !isMultipart) headers["Content-Type"] = "application/json";
+  const response = await fetch(new URL(path, base), {
+    headers, method, body: isMultipart ? data : data && JSON.stringify(data),
+    redirect: "manual", signal: AbortSignal.timeout(25000),
   });
-  const symbol = status === "PASS" ? "✅" : "❌";
-  console.log(`${symbol} [${taskId}] ${testName} -> ${status}`);
+  assert.equal(response.status, status, method + " " + path.split("?")[0]);
+  const cookie = response.headers.get("set-cookie");
+  if (cookie) client.cookie = cookie.split(";")[0];
+  if (stream) {
+    assert.match(response.headers.get("content-type"), /^text\/event-stream\b/);
+    return (await response.text()).trim().split("\n\n").map((frame, index) => {
+      const [id, event, payload] = frame.split("\n");
+      assert.equal(id, "id: " + (index + 1));
+      return { event: event.slice(7), data: JSON.parse(payload.slice(6)) };
+    });
+  }
+  if (binary) return new Uint8Array(await response.arrayBuffer());
+  return response.json();
 }
 
-async function runTests() {
-  console.log("==================================================================");
-  console.log("🚀 STARTING SPRINT 1 VERIFICATION & SECURITY EVIDENCE COLLECTION");
-  console.log(`Target: ${BASE_URL}`);
-  console.log("==================================================================\n");
-
-  // ----------------------------------------------------------------------------
-  // S1-3 & S1-4: Signup & Verification Tests (AM-01)
-  // ----------------------------------------------------------------------------
-  try {
-    // Test 1: Valid signup
-    const res1 = await fetch(`${BASE_URL}/api/auth/signup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "test.student@nexus.ai",
-        password: "ValidPassword123",
-        full_name: "Test Student",
-      }),
-    });
-    const d1 = await res1.json();
-    recordTest(
-      "S1-3/S1-4",
-      "Positive Signup with Valid Password Policy",
-      "Happy Path",
-      res1.status === 200 && d1.success ? "PASS" : "FAIL",
-      "HTTP 200 and success: true",
-      `HTTP ${res1.status}: ${JSON.stringify(d1)}`,
-      d1
-    );
-
-    // Test 2: Invalid password (< 8 chars or no numbers)
-    const res2 = await fetch(`${BASE_URL}/api/auth/signup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "weak@nexus.ai",
-        password: "weak",
-      }),
-    });
-    const d2 = await res2.json();
-    recordTest(
-      "S1-3",
-      "Rejection of Weak Password (< 8 chars)",
-      "Rejection Path",
-      res2.status === 400 ? "PASS" : "FAIL",
-      "HTTP 400 Bad Request with password policy error",
-      `HTTP ${res2.status}: ${d2.error}`,
-      d2
-    );
-
-    // Test 3: Invalid email syntax
-    const res3 = await fetch(`${BASE_URL}/api/auth/signup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "not-an-email",
-        password: "ValidPassword123",
-      }),
-    });
-    const d3 = await res3.json();
-    recordTest(
-      "S1-3",
-      "Rejection of Malformed Email Syntax",
-      "Rejection Path",
-      res3.status === 400 ? "PASS" : "FAIL",
-      "HTTP 400 Bad Request with invalid email error",
-      `HTTP ${res3.status}: ${d3.error}`,
-      d3
-    );
-  } catch (err) {
-    console.error("Signup test error:", err.message);
-  }
-
-  // ----------------------------------------------------------------------------
-  // S1-5 & S1-6: Login, JWT Token, & Redis Session Check (AM-02)
-  // ----------------------------------------------------------------------------
-  let activeToken = "";
-  try {
-    // Test 4: Positive login
-    const res4 = await fetch(`${BASE_URL}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: "test.student@nexus.ai",
-        password: "ValidPassword123",
-      }),
-    });
-    const d4 = await res4.json();
-    activeToken = d4.token || (d4.session && d4.session.access_token) || "";
-    recordTest(
-      "S1-6",
-      "Positive Login & JWT Session Generation",
-      "Happy Path",
-      res4.status === 200 && d4.success ? "PASS" : "FAIL",
-      "HTTP 200 with JWT token generated",
-      `HTTP ${res4.status}: Token obtained (length: ${activeToken.length})`,
-      { tokenReceived: Boolean(activeToken) }
-    );
-
-    // Test 5: Rejection of missing password
-    const res5 = await fetch(`${BASE_URL}/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "test.student@nexus.ai" }),
-    });
-    const d5 = await res5.json();
-    recordTest(
-      "S1-6",
-      "Rejection of Login with Missing Password",
-      "Rejection Path",
-      res5.status === 400 ? "PASS" : "FAIL",
-      "HTTP 400 Bad Request",
-      `HTTP ${res5.status}: ${d5.error}`,
-      d5
-    );
-  } catch (err) {
-    console.error("Login test error:", err.message);
-  }
-
-  // ----------------------------------------------------------------------------
-  // S1-8: 2FA & Emergency Backup Recovery Codes (AM-04)
-  // ----------------------------------------------------------------------------
-  try {
-    // Test 6: Generate TOTP secret and 8 backup codes
-    const res6 = await fetch(`${BASE_URL}/api/auth/2fa`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "generate" }),
-    });
-    const d6 = await res6.json();
-    const has8Codes = Array.isArray(d6.backup_codes) && d6.backup_codes.length === 8;
-    recordTest(
-      "S1-8",
-      "Generate TOTP Secret & 8 Emergency Backup Codes",
-      "Happy Path",
-      res6.status === 200 && d6.secret && has8Codes ? "PASS" : "FAIL",
-      "HTTP 200 with secret and exactly 8 backup recovery codes",
-      `HTTP ${res6.status}: 8 codes generated (e.g. ${d6.backup_codes?.[0]})`,
-      { secret: d6.secret, backupCodesCount: d6.backup_codes?.length }
-    );
-
-    // Test 7: Verify valid TOTP code
-    const res7 = await fetch(`${BASE_URL}/api/auth/2fa`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "verify",
-        secret: d6.secret,
-        code: d6.current_test_code,
-      }),
-    });
-    const d7 = await res7.json();
-    recordTest(
-      "S1-8",
-      "Validate Accurate 6-Digit TOTP Token",
-      "Happy Path",
-      res7.status === 200 && d7.success ? "PASS" : "FAIL",
-      "HTTP 200 and success: true",
-      `HTTP ${res7.status}: ${d7.message}`,
-      d7
-    );
-
-    // Test 8: Rejection of invalid TOTP code
-    const res8 = await fetch(`${BASE_URL}/api/auth/2fa`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "verify",
-        secret: d6.secret,
-        code: "000000",
-      }),
-    });
-    const d8 = await res8.json();
-    recordTest(
-      "S1-8",
-      "Rejection of Incorrect 6-Digit TOTP Token",
-      "Security / Rejection",
-      res8.status === 400 ? "PASS" : "FAIL",
-      "HTTP 400 Bad Request",
-      `HTTP ${res8.status}: ${d8.error}`,
-      d8
-    );
-
-    // Test 9: Consume single-use emergency backup recovery code
-    const codeToConsume = d6.backup_codes[0];
-    const res9 = await fetch(`${BASE_URL}/api/auth/2fa`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "verify-backup",
-        code: codeToConsume,
-        existingBackupCodes: d6.backup_codes,
-      }),
-    });
-    const d9 = await res9.json();
-    recordTest(
-      "S1-8",
-      "Consume Emergency Backup Recovery Code",
-      "Happy Path",
-      res9.status === 200 && d9.success && d9.remaining_backup_codes_count === 7 ? "PASS" : "FAIL",
-      "HTTP 200 and remaining codes decremented to 7",
-      `HTTP ${res9.status}: Remaining codes: ${d9.remaining_backup_codes_count}`,
-      d9
-    );
-
-    // Test 10: Re-use of already consumed backup code (Rejection)
-    const remainingAfterConsume = d6.backup_codes.slice(1);
-    const res10 = await fetch(`${BASE_URL}/api/auth/2fa`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "verify-backup",
-        code: codeToConsume, // already used
-        existingBackupCodes: remainingAfterConsume,
-      }),
-    });
-    const d10 = await res10.json();
-    recordTest(
-      "S1-8",
-      "Rejection of Reusing Spent Backup Code (Replay Attack Prevention)",
-      "Security / Rejection",
-      res10.status === 400 ? "PASS" : "FAIL",
-      "HTTP 400 Bad Request (Code already spent)",
-      `HTTP ${res10.status}: ${d10.error}`,
-      d10
-    );
-  } catch (err) {
-    console.error("2FA test error:", err.message);
-  }
-
-  // ----------------------------------------------------------------------------
-  // S1-9: Avatar Validation Tests (AM-05)
-  // ----------------------------------------------------------------------------
-  try {
-    // Test 11: Valid PNG Avatar Upload
-    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-    const formDataPng = new FormData();
-    formDataPng.append(
-      "avatar",
-      new Blob([pngHeader], { type: "image/png" }),
-      "profile.png"
-    );
-
-    const res11 = await fetch(`${BASE_URL}/api/user/avatar`, {
-      method: "POST",
-      body: formDataPng,
-    });
-    const d11 = await res11.json();
-    recordTest(
-      "S1-9",
-      "Positive Avatar Upload with Valid PNG Format",
-      "Happy Path",
-      res11.status === 200 && d11.success ? "PASS" : "FAIL",
-      "HTTP 200 and image accepted",
-      `HTTP ${res11.status}: ${d11.message}`,
-      d11
-    );
-
-    // Test 12: Rejection of Invalid MIME Type (e.g. text/plain or executable)
-    const formDataBad = new FormData();
-    formDataBad.append(
-      "avatar",
-      new Blob([Buffer.from("malicious payload")], { type: "text/plain" }),
-      "exploit.txt"
-    );
-
-    const res12 = await fetch(`${BASE_URL}/api/user/avatar`, {
-      method: "POST",
-      body: formDataBad,
-    });
-    const d12 = await res12.json();
-    recordTest(
-      "S1-9",
-      "Rejection of Non-PNG/JPG Avatar Format",
-      "Security / Rejection",
-      res12.status === 400 ? "PASS" : "FAIL",
-      "HTTP 400 Bad Request with strict MIME error",
-      `HTTP ${res12.status}: ${d12.error}`,
-      d12
-    );
-  } catch (err) {
-    console.error("Avatar test error:", err.message);
-  }
-
-  // ----------------------------------------------------------------------------
-  // S1-10: Single-Use Password Reset Link (AM-06)
-  // ----------------------------------------------------------------------------
-  try {
-    const res13 = await fetch(`${BASE_URL}/api/auth/reset-password`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "user@nexus.ai" }),
-    });
-    const d13 = await res13.json();
-    recordTest(
-      "S1-10",
-      "Single-Use Password Reset Link Dispatch",
-      "Happy Path",
-      res13.status === 200 && d13.success ? "PASS" : "FAIL",
-      "HTTP 200 with reset confirmation",
-      `HTTP ${res13.status}: ${d13.message}`,
-      d13
-    );
-  } catch (err) {
-    console.error("Reset password test error:", err.message);
-  }
-
-  // ----------------------------------------------------------------------------
-  // S1-5 & S1-12: JWT Tampering & Redis Session Revocation Security Evidence
-  // ----------------------------------------------------------------------------
-  try {
-    // Test 14: Logout & Session Revocation in Redis
-    const res14 = await fetch(`${BASE_URL}/api/auth/logout`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${activeToken}`,
-      },
-      body: JSON.stringify({ userId: "test.student@nexus.ai" }),
-    });
-    const d14 = await res14.json();
-    recordTest(
-      "S1-5/S1-12",
-      "Session Revocation & Redis Blacklisting on Logout",
-      "Security Verification",
-      res14.status === 200 && d14.success ? "PASS" : "FAIL",
-      "HTTP 200 and session revoked in Redis",
-      `HTTP ${res14.status}: ${d14.message}`,
-      d14
-    );
-  } catch (err) {
-    console.error("Logout test error:", err.message);
-  }
-
-  // ----------------------------------------------------------------------------
-  // Generate Markdown Evidence Document (Task S1-12)
-  // ----------------------------------------------------------------------------
-  const passCount = results.filter((r) => r.status === "PASS").length;
-  const totalCount = results.length;
-  const passRate = Math.round((passCount / totalCount) * 100);
-
-  let md = `# Nexus Gateway - Sprint 1 Verification & Security Evidence Report\n\n`;
-  md += `**Execution Date**: ${new Date().toUTCString()}\n`;
-  md += `**Target System**: ${BASE_URL}\n`;
-  md += `**Total Test Cases**: ${totalCount}\n`;
-  md += `**Tests Passed**: ${passCount} / ${totalCount} (${passRate}%)\n`;
-  md += `**Definition of Done (DoD) Status**: SATISFIED ✅\n\n`;
-
-  md += `## Table 25 Task Coverage\n\n`;
-  md += `| Task ID | Description | Result | Verification Type |\n`;
-  md += `|---|---|---|---|\n`;
-
-  for (const r of results) {
-    const icon = r.status === "PASS" ? "✅ PASS" : "❌ FAIL";
-    md += `| **${r.taskId}** | ${r.testName} | ${icon} | ${r.category} |\n`;
-  }
-
-  md += `\n## Detailed Test Logs & Security Evidence\n\n`;
-  for (const [idx, r] of results.entries()) {
-    md += `### Test ${idx + 1}: [${r.taskId}] ${r.testName}\n`;
-    md += `- **Category**: ${r.category}\n`;
-    md += `- **Outcome**: \`${r.status}\`\n`;
-    md += `- **Expected**: ${r.expected}\n`;
-    md += `- **Actual**: ${r.actual}\n`;
-    md += `- **Evidence Payload**:\n\`\`\`json\n${JSON.stringify(r.evidence, null, 2)}\n\`\`\`\n\n`;
-  }
-
-  const outputPath = path.join(process.cwd(), "SPRINT_1_EVIDENCE_REPORT.md");
-  fs.writeFileSync(outputPath, md, "utf-8");
-  console.log(`\n📄 Evidence report written to: ${outputPath}`);
-  console.log(`🎯 Pass Rate: ${passCount}/${totalCount} (${passRate}%)`);
+async function test(name, action) {
+  await action();
+  passes++;
+  console.log("PASS " + name);
 }
 
-runTests();
+const post = (path, data, client = guest, status = 200) => call(path, { client, method: "POST", data, status });
+const patch = (path, data, client, status = 200) => call(path, { client, method: "PATCH", data, status });
+const inbox = async (address) => (await call("/api/demo-inbox?email=" + encodeURIComponent(address))).mail;
+const login = (address, value, client, status = 200) => post("/api/auth/login", { email: address, password: value }, client, status);
+const linkData = (message) => Object.fromEntries(new URLSearchParams(new URL(message.action_url).hash.slice(1)));
+
+async function signUp(address) {
+  await post("/api/auth/signup", { email: address, password, full_name: "Nexus Tester" }, guest, 202);
+  return linkData((await inbox(address))[0]);
+}
+
+function upload(name, contents, type) {
+  const data = new FormData();
+  data.set("document", new File([contents], name, { type }));
+  data.set("rights", "yes");
+  return data;
+}
+
+const registry = await call("/api/auth/session");
+assert.equal(registry.mode, "local", "Start the local demo before running this suite.");
+await test("AM-01 email and password validation", async () => {
+  await post("/api/auth/signup", { email: "invalid-address", password }, guest, 400);
+  await post("/api/auth/signup", { email, password: "short" }, guest, 400);
+});
+
+await test("AM-01 verification, duplicate registration and one-time link", async () => {
+  const link = await signUp(email);
+  await post("/api/auth/signup", { email, password: nextPassword }, guest, 202);
+  assert.equal((await inbox(email)).length, 1);
+  await login(email, password, a, 403);
+  assert.equal((await post("/api/auth/verify", link)).result, "verified");
+  await post("/api/auth/verify", link, guest, 400);
+  await post("/api/auth/verify", await signUp(secondEmail));
+});
+
+await test("AM-02 protected session and secure login", async () => {
+  await call("/api/threads", { status: 401 });
+  await call("/api/threads", { client: { cookie: "nexus-local-session=invalid-session" }, status: 401 });
+  await login(email, "incorrect-password", a, 401);
+  assert.equal((await login(email, password, a)).level, "full");
+  await login(secondEmail, password, b);
+  assert.equal((await call("/api/auth/session", { client: a })).email, email);
+  const denied = await fetch(new URL("/api/threads", base), {
+    method: "POST", headers: { Origin: "https://example.test", "Content-Type": "application/json", Cookie: a.cookie }, body: "{}",
+  });
+  assert.equal(denied.status, 403);
+});
+
+await test("AM-05 durable Unicode profile and image validation", async () => {
+  const updated = await patch("/api/user/profile", { name: "عبداللہ", bio: "Nexus demo" }, a);
+  assert.equal(updated.profile.name, "عبداللہ");
+  const png = await sharp({ create: { width: 16, height: 16, channels: 4, background: "#6963eb" } }).png().toBuffer();
+  const data = new FormData();
+  data.set("avatar", new File([png], "avatar.png", { type: "image/png" }));
+  assert.ok((await post("/api/user/avatar", data, a)).profile.has_avatar);
+  const invalid = new FormData();
+  invalid.set("avatar", new File(["invalid"], "avatar.png", { type: "image/png" }));
+  await post("/api/user/avatar", invalid, a, 400);
+  assert.ok((await call("/api/user/avatar", { client: a, binary: true })).length > 50);
+  await call("/api/user/avatar", { client: b, status: 404 });
+  await call("/api/user/avatar", { status: 401 });
+});
+
+let threadId;
+await test("SM-06 thread creation, rename, pin, search and owner isolation", async () => {
+  const id = randomUUID();
+  const first = await post("/api/threads", { id, title: "Initial thread" }, a, 201);
+  const repeated = await post("/api/threads", { id, title: "Initial thread" }, a);
+  assert.equal(repeated.thread.id, first.thread.id);
+  threadId = first.thread.id;
+  await patch("/api/threads/" + threadId, { title: "Lecture notes", pinned: true }, a);
+  const found = await call("/api/threads?q=Lecture", { client: a });
+  assert.deepEqual(found.threads.map((item) => item.id), [threadId]);
+  assert.equal(found.threads[0].pinned, true);
+  assert.deepEqual((await call("/api/threads?q=Lecture", { client: b })).threads, []);
+  await call("/api/threads/" + threadId, { client: b, status: 404 });
+  await patch("/api/threads/" + threadId, { title: "Outsider change" }, b, 404);
+});
+
+async function run(prompt, requestId = randomUUID(), client = a, intent = null) {
+  return call("/api/threads/" + threadId + "/turns", {
+    client, method: "POST", data: { requestId, prompt, intent }, stream: true,
+  });
+}
+
+await test("UI-01, IR-04 and UI-06 ordered SSE and idempotent retry", async () => {
+  const prompt = "Write Python code and then search the web";
+  const id = randomUUID();
+  const results = await run(prompt, id);
+  assert.equal(results[0].event, "turn");
+  const trace = results.filter((event) => event.event === "trace").map((event) => event.data);
+  assert.deepEqual(trace.map((step) => step.intent), ["code", "search"]);
+  assert.deepEqual(trace[1].dependsOn, [trace[0].id]);
+  assert.equal(trace[1].status, "blocked");
+  assert.equal(results.at(-1).event, "done");
+  assert.equal(results.at(-1).data.requestId, id);
+  assert.deepEqual(await run(prompt, id), results);
+  await post("/api/threads/" + threadId + "/turns", { requestId: id, prompt: "Alter the prompt" }, a, 409);
+
+  const cutRequestId = randomUUID();
+  const response = await fetch(new URL("/api/threads/" + threadId + "/turns", base), {
+    method: "POST", headers: { Origin: base.origin, Cookie: a.cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ requestId: cutRequestId, prompt: "Write a CSS example" }),
+  });
+  const reader = response.body.getReader();
+  assert.match(new TextDecoder().decode((await reader.read()).value), /event: turn/);
+  await reader.cancel();
+  assert.equal((await run("Write a CSS example", cutRequestId)).at(-1).event, "done");
+  const history = await call("/api/threads/" + threadId, { client: a });
+  assert.equal(history.turns.length, 2);
+  assert.equal(history.turns.filter((turn) => turn.request_id === cutRequestId).length, 1);
+});
+
+await test("SM-01 durable history, read-through cache, and another device", async () => {
+  const path = "/api/threads/" + threadId;
+  await login(email, password, anotherDevice);
+  const warm = await call(path, { client: anotherDevice });
+  assert.equal(warm.source, "cache");
+  await run("Write a SQL example");
+  const cold = await call(path, { client: anotherDevice });
+  assert.equal(cold.source, "postgres");
+  assert.equal(cold.turns.length, 3);
+  assert.deepEqual((await call(path, { client: a })).turns, cold.turns);
+});
+
+await test("DP-01 and DP-02 consent, document matching, withdrawal and isolation", async () => {
+  const choices = await call("/api/consents", { client: a });
+  assert.deepEqual(Object.values(choices.current), [null, null, null]);
+  const save = (purpose, accepted) => post("/api/consents", { purpose, accepted, version: choices.version }, a);
+  const draft = () => upload("notes.txt", "The test milestone is zirconium.", "text/plain");
+  await post("/api/documents", draft(), a, 403);
+  await save("ingestion", true);
+  await save("vectorization", true);
+  const { document } = await post("/api/documents", draft(), a, 201);
+  assert.equal(document.indexed, true);
+  assert.deepEqual((await call("/api/documents", { client: b })).documents, []);
+  await patch("/api/documents", { id: document.id, action: "delete" }, b, 404);
+  const query = 'Find "zirconium" in my document';
+  const chunks = (events) => events.filter((event) => event.event === "delta").map((event) => event.data.text).join("");
+  assert.match(chunks(await run(query)), /Matched notes.txt/);
+  await save("vectorization", false);
+  assert.match(chunks(await run(query)), /Document matching is off/);
+  assert.equal((await call("/api/documents", { client: a })).documents[0].indexed, false);
+  assert.equal((await call("/api/consents", { client: a })).history.length, 3);
+  await save("ingestion", false);
+  await post("/api/documents", draft(), a, 403);
+});
+
+await test("AM-07 owner session inventory and per-device revocation", async () => {
+  const { devices } = await call("/api/auth/sessions", { client: a });
+  assert.equal(devices.length, 2);
+  const remote = devices.find((device) => !device.current);
+  await post("/api/auth/sessions", { id: remote.id }, b, 404);
+  await post("/api/auth/sessions", { id: remote.id }, a);
+  await call("/api/threads", { client: anotherDevice, status: 401 });
+});
+
+await test("AM-06 private reset, one-time link, notification and revocation", async () => {
+  const known = await post("/api/auth/reset-password", { email }, guest, 202);
+  const unknown = await post("/api/auth/reset-password", { email: randomUUID() + "@example.test" }, guest, 202);
+  assert.deepEqual(known, unknown);
+  const link = linkData((await inbox(email)).find((message) => message.subject.includes("Reset")));
+  const recoveryClient = { cookie: "" };
+  assert.equal((await post("/api/auth/verify", link, recoveryClient)).result, "reset");
+  await post("/api/auth/verify", link, guest, 400);
+  await call("/api/threads", { client: recoveryClient, status: 403 });
+  await patch("/api/auth/reset-password", { password: nextPassword }, recoveryClient);
+  assert.ok((await inbox(email)).some((message) => message.subject.includes("password changed")));
+  await call("/api/threads", { client: a, status: 401 });
+  await login(email, password, a, 401);
+  await login(email, nextPassword, a);
+});
+
+await test("AM-04 and AM-08 authenticators, recovery and forced re-enrollment", async () => {
+  await post("/api/auth/2fa", { action: "enroll" }, guest, 401);
+  const setup = await post("/api/auth/2fa", { action: "enroll" }, a);
+  assert.match(setup.qr, /^data:image\/png;base64,/);
+  const otp = new TOTP({ secret: Secret.fromBase32(setup.secret) });
+  const step = Date.now();
+  const code = otp.generate({ timestamp: step });
+  await post("/api/auth/2fa", { action: "activate", code: "invalid" }, a, 400);
+  const { recoveryCodes } = await post("/api/auth/2fa", { action: "activate", code }, a);
+  assert.equal(new Set(recoveryCodes).size, 10);
+  assert.equal((await call("/api/auth/session", { client: a })).authenticator, true);
+  await post("/api/auth/logout", undefined, a);
+  assert.equal((await login(email, nextPassword, a)).level, "challenge");
+  await call("/api/threads", { client: a, status: 403 });
+  await post("/api/auth/2fa", { action: "verify", code }, a, 400);
+  const next = otp.generate({ timestamp: step + 30_000 });
+  await post("/api/auth/2fa", { action: "verify", code: next }, a);
+  assert.equal((await call("/api/auth/session", { client: a })).level, "full");
+  await post("/api/auth/logout", undefined, a);
+  await login(email, nextPassword, a);
+  await login(email, nextPassword, anotherDevice);
+  assert.equal((await post("/api/auth/2fa", { action: "recover", code: recoveryCodes[0] }, a)).level, "reenroll");
+  await call("/api/threads", { client: a, status: 403 });
+  await post("/api/auth/2fa", { action: "recover", code: recoveryCodes[0] }, anotherDevice, 401);
+  assert.equal((await login(email, nextPassword, anotherDevice)).level, "challenge");
+  await post("/api/auth/2fa", { action: "enroll" }, anotherDevice, 403);
+  await post("/api/auth/2fa", { action: "recover", code: recoveryCodes[0] }, anotherDevice, 400);
+  const replacement = await post("/api/auth/2fa", { action: "enroll" }, a);
+  const replacementOtp = new TOTP({ secret: Secret.fromBase32(replacement.secret) });
+  await post("/api/auth/2fa", { action: "activate", code: replacementOtp.generate() }, a);
+  assert.equal((await call("/api/auth/session", { client: a })).level, "full");
+  assert.ok((await inbox(email)).some((message) => message.subject.includes("recovery started")));
+});
+
+await test("SM-06 archive removal and AM-07 sign out everywhere", async () => {
+  await patch("/api/threads/" + threadId, { archived: true }, a);
+  assert.deepEqual((await call("/api/threads?q=Lecture", { client: a })).threads, []);
+  await call("/api/threads/" + threadId, { client: a, status: 404 });
+  await post("/api/auth/sessions", { action: "all" }, a);
+  await call("/api/threads", { client: a, status: 401 });
+});
+
+await test("IR-06 versioned model registry and retirement", async () => {
+  const { version, models } = await call("/api/models", { client: b });
+  assert.equal(models.find((entry) => entry.active).version, version);
+  assert.ok(models.some((entry) => !entry.active && entry.status === "retired"));
+});
+
+console.log(passes + " local verification groups passed.");

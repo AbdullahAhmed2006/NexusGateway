@@ -1,216 +1,49 @@
-# Nexus Gateway - Sprint 1 Verification & Security Evidence Report
+# Nexus Gateway Sprint 1 verification
 
-**Execution Date**: Tue, 24 Nov 2026 19:42:17 GMT
-**Target System**: http://localhost:3000
-**Total Test Cases**: 14
-**Tests Passed**: 14 / 14 (100%)
-**Definition of Done (DoD) Status**: SATISFIED ✅
+Verified on 9 December 2026 in Pakistan Standard Time. The production build ran locally on Windows with Node.js 24.14.0, Next.js 16.5.1, React 19.3.1, Tailwind CSS 3.4.19, and embedded PostgreSQL through PGlite 0.6.3. Test accounts used reserved `example.test` addresses.
 
-## Table 25 Task Coverage
+## Build and execution
 
-| Task ID | Description | Result | Verification Type |
-|---|---|---|---|
-| **S1-3/S1-4** | Positive Signup with Valid Password Policy | ✅ PASS | Happy Path |
-| **S1-3** | Rejection of Weak Password (< 8 chars) | ✅ PASS | Rejection Path |
-| **S1-3** | Rejection of Malformed Email Syntax | ✅ PASS | Rejection Path |
-| **S1-6** | Positive Login & JWT Session Generation | ✅ PASS | Happy Path |
-| **S1-6** | Rejection of Login with Missing Password | ✅ PASS | Rejection Path |
-| **S1-8** | Generate TOTP Secret & 8 Emergency Backup Codes | ✅ PASS | Happy Path |
-| **S1-8** | Validate Accurate 6-Digit TOTP Token | ✅ PASS | Happy Path |
-| **S1-8** | Rejection of Incorrect 6-Digit TOTP Token | ✅ PASS | Security / Rejection |
-| **S1-8** | Consume Emergency Backup Recovery Code | ✅ PASS | Happy Path |
-| **S1-8** | Rejection of Reusing Spent Backup Code (Replay Attack Prevention) | ✅ PASS | Security / Rejection |
-| **S1-9** | Positive Avatar Upload with Valid PNG Format | ✅ PASS | Happy Path |
-| **S1-9** | Rejection of Non-PNG/JPG Avatar Format | ✅ PASS | Security / Rejection |
-| **S1-10** | Single-Use Password Reset Link Dispatch | ✅ PASS | Happy Path |
-| **S1-5/S1-12** | Session Revocation & Redis Blacklisting on Logout | ✅ PASS | Security Verification |
+- `npm run build` passed the production build and TypeScript checks.
+- `npm run verify:sprint1` passed all 13 API verification groups against the local production build.
+- Chrome 158.0.8127.108 and Microsoft Edge 158.0.4370.61 passed the browser walkthrough at 360, 768, and 1440 px. The walkthrough covered account creation, email confirmation, sign-in, help search, chat streaming, code copy and download, thread rename and pin, reload, navigation, and document upload.
+- The production dependency audit reported zero advisories. A scan for local secret values in browser JavaScript found zero matches. Production file trace manifests excluded local data and environment files.
 
-## Detailed Test Logs & Security Evidence
+## Sprint 1 acceptance evidence
 
-### Test 1: [S1-3/S1-4] Positive Signup with Valid Password Policy
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 and success: true
-- **Actual**: HTTP 200: {"success":true,"user":{"id":"usr_1795549337451","email":"test.student@nexus.ai","full_name":"Test Student"},"requiresVerification":true,"message":"Verification email sent (simulated). Please check your email to confirm your account.","mode":"fallback_development"}
-- **Evidence Payload**:
-```json
-{
-  "success": true,
-  "user": {
-    "id": "usr_1795549337451",
-    "email": "test.student@nexus.ai",
-    "full_name": "Test Student"
-  },
-  "requiresVerification": true,
-  "message": "Verification email sent (simulated). Please check your email to confirm your account.",
-  "mode": "fallback_development"
-}
-```
+| Product backlog | Jira | Verified in this build | Remaining acceptance |
+| --- | --- | --- | --- |
+| AM-01 | SCRUM-52 | Two accounts verified using single-use email links. Weak passwords, invalid addresses, and pre-verification access were rejected. A repeated signup retained the original password and profile. | Hosted Supabase registration and email delivery. |
+| AM-02 | SCRUM-53 | Signed session, protected access, invalid cookie and wrong password rejection, cross-origin write rejection, and session revocation. | Peer review. |
+| AM-03 | SCRUM-55 | Configurable Supabase PKCE route and a fixed application callback. | Enable Google and GitHub in Supabase and test successful, cancelled, and rejected redirects. |
+| AM-04 | SCRUM-54 | QR enrollment, bad-code rejection, TOTP replay denial, and protected workspace behind the authenticator challenge. | Peer review. |
+| AM-05 | SCRUM-58 | Unicode display name and bio persisted. PNG upload was decoded and re-encoded. Invalid image data and other-owner access were rejected. | Peer review. |
+| AM-06 | SCRUM-57 | Matching reset responses for known and unknown accounts, one-time reset link, new password, notification, and revocation of earlier sessions. | Hosted mail delivery and configured OTP expiry. |
+| AM-07 | SCRUM-56 | Review owned devices, revoke one or all, and reject the revoked device and cross-account revocation. | Peer review. |
+| AM-08 | SCRUM-61 | Ten recovery codes issued once. Password plus a fresh recovery code started mandatory re-enrollment, revoked other sessions, and notified the account. Code replay failed. | Peer review. |
+| UI-01 | SCRUM-60 | Ordered SSE events, interruption and replay with the same request ID, and responsive browser flow. | Peer review against the interaction flows. |
+| UI-02 | SCRUM-59 | Safe text rendering, syntax highlighting and line numbers, raw clipboard content, and downloaded source. | Peer review. |
+| UI-05 | SCRUM-64 | Search and examples available from sign-in. Help covers account access, documents, permissions, audio fallback, planned billing, and removal. | Peer review. |
+| DP-01 | SCRUM-63 | Versioned permissions for ingestion, indexing, and training. Withdrawal removed term indexes and blocked later matching. | Peer review. |
+| DP-02 | SCRUM-62 | Two accounts exercised owner boundaries on threads, document operations, avatars, and sessions. SQL applies owner row-level policies to workspace data. | Hosted service isolation. Chroma, wallets, and external job stores remain outside this build. |
+| DP-03 | SCRUM-65 | Signed HTTP-only cookies, separated derived keys for signing and TOTP encryption, TLS configuration for hosted database connections, and a client build and file trace check. | Underlying hosted at-rest encryption and negotiated service TLS. |
+| DP-05 | SCRUM-66 | Content rights notice, upload-rights acknowledgement, and independent training consent. Training remains disabled. | Review external provider data terms before activation. |
+| SM-01 | SCRUM-69 | Ordered history from PostgreSQL on another device, cache hit, and database fallback after cache revision changed. | Live Upstash loss and P95 latency measurement. |
+| SM-06 | SCRUM-67 | Create, search, rename, pin, and archive. Search excluded archived and other-owner threads. | Peer review. |
+| NFR-04 | SCRUM-68 | Chrome and Edge browser walkthrough passed. Help offers a typed alternative for audio input. | Firefox browser download failed. Safari and microphone input require further testing. |
+| NFR-05 | SCRUM-70 | Local execution uses the packages below. Search, media, and external inference providers are inactive. | Review the exact license and terms of each model variant before activation. |
 
-### Test 2: [S1-3] Rejection of Weak Password (< 8 chars)
-- **Category**: Rejection Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 400 Bad Request with password policy error
-- **Actual**: HTTP 400: Password must be at least 8 characters long and contain at least 1 number.
-- **Evidence Payload**:
-```json
-{
-  "error": "Password must be at least 8 characters long and contain at least 1 number."
-}
-```
+## Selected Sprint 2 evidence
 
-### Test 3: [S1-3] Rejection of Malformed Email Syntax
-- **Category**: Rejection Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 400 Bad Request with invalid email error
-- **Actual**: HTTP 400: A valid email address is required.
-- **Evidence Payload**:
-```json
-{
-  "error": "A valid email address is required."
-}
-```
+- The registry returns an active and a retired profile with explicit version, provider, capability, limits, environment, billing, and review date.
+- Local rules assign code, document, search, and media intents. A compound prompt exposes ordered steps, dependencies, provider availability, elapsed time, and error reasons. Search and media requests report unavailable providers before sending data.
+- An interrupted response can retry with the same request ID. A changed prompt requires a new request ID. In live verification a retry produced one persisted response.
+- The local rules and plan validation support the demo. Model accuracy and latency against held-out data, durable distributed dispatch, and provider benchmarking remain separate Sprint 2 acceptance work.
 
-### Test 4: [S1-6] Positive Login & JWT Session Generation
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 with JWT token generated
-- **Actual**: HTTP 200: Token obtained (length: 276)
-- **Evidence Payload**:
-```json
-{
-  "tokenReceived": true
-}
-```
+## Integration catalog
 
-### Test 5: [S1-6] Rejection of Login with Missing Password
-- **Category**: Rejection Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 400 Bad Request
-- **Actual**: HTTP 400: Email and password are required.
-- **Evidence Payload**:
-```json
-{
-  "error": "Email and password are required."
-}
-```
+Reviewed package metadata on 9 December 2026. PGlite, Sharp, and Tailwind's published packages provide the local database, image handling, and styling. PGlite and Sharp publish Apache-2.0 licenses. Tailwind, Next.js, React, Prism, JOSE, OTPAuth, QRCode, pg, Supabase JS, and Upstash Redis JS publish MIT licenses. Nodemailer publishes MIT-0. Hosted Supabase Auth, Upstash, SMTP, and OAuth clients require configured services and a project review of service terms.
 
-### Test 6: [S1-8] Generate TOTP Secret & 8 Emergency Backup Codes
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 with secret and exactly 8 backup recovery codes
-- **Actual**: HTTP 200: 8 codes generated (e.g. A33B-6235)
-- **Evidence Payload**:
-```json
-{
-  "secret": "UC3RRE5EZAAMU6IXL4QH",
-  "backupCodesCount": 8
-}
-```
+The routing registry uses no Llama or FLUX model. The Llama community license and individual FLUX variant terms must be reviewed before enabling those models. [Llama model license](https://www.llama.com/llama-downloads/) · [FLUX.1 dev](https://huggingface.co/black-forest-labs/FLUX.1-dev) · [FLUX.1 schnell](https://huggingface.co/black-forest-labs/FLUX.1-schnell)
 
-### Test 7: [S1-8] Validate Accurate 6-Digit TOTP Token
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 and success: true
-- **Actual**: HTTP 200: 2FA successfully verified and enabled.
-- **Evidence Payload**:
-```json
-{
-  "success": true,
-  "message": "2FA successfully verified and enabled."
-}
-```
-
-### Test 8: [S1-8] Rejection of Incorrect 6-Digit TOTP Token
-- **Category**: Security / Rejection
-- **Outcome**: `PASS`
-- **Expected**: HTTP 400 Bad Request
-- **Actual**: HTTP 400: Invalid 6-digit verification code. Please check your authenticator.
-- **Evidence Payload**:
-```json
-{
-  "error": "Invalid 6-digit verification code. Please check your authenticator."
-}
-```
-
-### Test 9: [S1-8] Consume Emergency Backup Recovery Code
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 and remaining codes decremented to 7
-- **Actual**: HTTP 200: Remaining codes: 7
-- **Evidence Payload**:
-```json
-{
-  "success": true,
-  "message": "Backup code accepted. Emergency access granted.",
-  "remaining_backup_codes_count": 7
-}
-```
-
-### Test 10: [S1-8] Rejection of Reusing Spent Backup Code (Replay Attack Prevention)
-- **Category**: Security / Rejection
-- **Outcome**: `PASS`
-- **Expected**: HTTP 400 Bad Request (Code already spent)
-- **Actual**: HTTP 400: Invalid or previously consumed backup recovery code.
-- **Evidence Payload**:
-```json
-{
-  "error": "Invalid or previously consumed backup recovery code."
-}
-```
-
-### Test 11: [S1-9] Positive Avatar Upload with Valid PNG Format
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 and image accepted
-- **Actual**: HTTP 200: Avatar validated & updated (simulated storage upload).
-- **Evidence Payload**:
-```json
-{
-  "success": true,
-  "avatar_url": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-  "message": "Avatar validated & updated (simulated storage upload).",
-  "validated_format": "image/png",
-  "file_size_bytes": 8
-}
-```
-
-### Test 12: [S1-9] Rejection of Non-PNG/JPG Avatar Format
-- **Category**: Security / Rejection
-- **Outcome**: `PASS`
-- **Expected**: HTTP 400 Bad Request with strict MIME error
-- **Actual**: HTTP 400: Invalid file type. Only validated PNG and JPG images are accepted.
-- **Evidence Payload**:
-```json
-{
-  "error": "Invalid file type. Only validated PNG and JPG images are accepted."
-}
-```
-
-### Test 13: [S1-10] Single-Use Password Reset Link Dispatch
-- **Category**: Happy Path
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 with reset confirmation
-- **Actual**: HTTP 200: Password reset link sent (simulated single-use link with 15-minute expiry).
-- **Evidence Payload**:
-```json
-{
-  "success": true,
-  "message": "Password reset link sent (simulated single-use link with 15-minute expiry).",
-  "mode": "fallback_development"
-}
-```
-
-### Test 14: [S1-5/S1-12] Session Revocation & Redis Blacklisting on Logout
-- **Category**: Security Verification
-- **Outcome**: `PASS`
-- **Expected**: HTTP 200 and session revoked in Redis
-- **Actual**: HTTP 200: Logged out and session revoked.
-- **Evidence Payload**:
-```json
-{
-  "success": true,
-  "message": "Logged out and session revoked."
-}
-```
-
+Jira review status records readiness for peer review. Acceptance by a teammate or supervisor is still pending.

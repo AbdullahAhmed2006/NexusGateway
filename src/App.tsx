@@ -1,214 +1,158 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Menu, Radio } from "lucide-react";
+import { Logo } from "./components/Logo";
+import { Notice } from "./components/Notice";
 import { Sidebar } from "./components/Sidebar";
-import { TopBar } from "./components/TopBar";
-import { useAgentSimulation } from "./hooks/useAgentSimulation";
-import { useTimers } from "./hooks/useTimers";
-import { INITIAL_ARTIFACTS, PLANS } from "./lib/data";
-import type { Artifact, DownloadState, KindFilter, Plan, Range, View } from "./lib/types";
+import { useWorkspace } from "./hooks/useWorkspace";
+import { api, errorMessage } from "./lib/client";
+import { INITIAL_ARTIFACTS } from "./lib/data";
+import type { KindFilter, Plan, Range, SessionView, SignedIn, View } from "./lib/types";
+import { secondaryButton } from "./lib/ui";
+import { AccountGate } from "./views/AccountGate";
+import { AccountView } from "./views/AccountView";
 import { AnalyticsView } from "./views/AnalyticsView";
 import { ContextMigrationView } from "./views/ContextMigrationView";
 import { GalleryView } from "./views/GalleryView";
+import { HelpView } from "./views/HelpView";
 import { KnowledgeBaseView } from "./views/KnowledgeBaseView";
 import { LoginView } from "./views/LoginView";
+import { ModelsView } from "./views/ModelsView";
+import { PrivacyView } from "./views/PrivacyView";
 import { WorkspaceView } from "./views/WorkspaceView";
 
-/**
- * Entry point. Owns authentication, the current view, and every piece of state
- * that must survive switching between views, then renders the matching view.
- */
-export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [currentView, setCurrentView] = useState<View>("workspace");
+const authNotices: Record<string, string> = {
+  verified: "Email verified. Sign in to open your workspace.",
+  "oauth-unavailable": "This sign-in provider is unavailable. Use email or try again later.",
+  "oauth-failed": "Provider sign-in could not finish. Start again or use email.",
+  "invalid-link": "This link is invalid, expired, or already used. Request a new link.",
+};
 
-  // Account and shell
-  const [email, setEmail] = useState("");
-  const [plan, setPlan] = useState<Plan>("free");
+const titles: Record<View, string> = {
+  workspace: "Workspace", "knowledge-base": "Documents", models: "Model registry",
+  account: "Account", privacy: "Privacy", help: "Help & examples", analytics: "Settings & usage",
+  gallery: "Artifacts gallery", "context-migration": "Context migration",
+};
+
+function WorkspaceShell({ account, refresh, clear }: {
+  account: SignedIn;
+  refresh: () => Promise<void>;
+  clear: () => Promise<void>;
+}) {
+  const [view, setView] = useState<View>("workspace");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [runs, setRuns] = useState(0);
-
-  // Workspace
-  const { messages, stage, send: startRun, reset: resetRun } = useAgentSimulation();
-  const [activeChat, setActiveChat] = useState<string | null>(null);
-  const [input, setInput] = useState("");
-  const [files, setFiles] = useState<string[]>([]);
-  const [autoRoute, setAutoRoute] = useState(true);
-  const [recording, setRecording] = useState(false);
-
-  // Analytics
+  const [signOutError, setSignOutError] = useState("");
+  const [plan, setPlan] = useState<Plan>("free");
   const [range, setRange] = useState<Range>("24h");
+  const [galleryQuery, setGalleryQuery] = useState("");
+  const [galleryFilter, setGalleryFilter] = useState<KindFilter>("all");
+  const workspace = useWorkspace(refresh);
 
-  // Gallery
-  const [artifacts, setArtifacts] = useState<Artifact[]>(INITIAL_ARTIFACTS);
-  const [filter, setFilter] = useState<KindFilter>("all");
-  const [query, setQuery] = useState("");
-  const [downloads, setDownloads] = useState<DownloadState>({});
-  const downloadTimers = useTimers();
-
-  /* ------------------------------- Handlers ------------------------------- */
-
-  const go = (view: View) => {
-    setCurrentView(view);
+  function navigate(next: View) {
+    setView(next);
     setSidebarOpen(false);
-  };
-
-  const signIn = () => {
-    setIsAuthenticated(true);
-    setCurrentView("workspace");
-  };
-
-  const signOut = () => {
-    resetRun();
-    downloadTimers.clear();
-    setInput("");
-    setFiles([]);
-    setActiveChat(null);
-    setSidebarOpen(false);
-    setDownloads({});
-    setIsAuthenticated(false);
-  };
-
-  const openThread = (chat: string | null) => {
-    resetRun();
-    setActiveChat(chat);
-    go("workspace");
-  };
-
-  const send = () => {
-    const text = input.trim();
-    if (!text || stage !== 0) return;
-
-    startRun(text, files, (id) => {
-      setRuns((r) => r + 1);
-      setArtifacts((list) => [
-        {
-          id: id + 2,
-          name: `render-${String(id).slice(-4)}.png`,
-          kind: "image",
-          source: "FLUX.1",
-          size: "1.6 MB",
-          created: "Just now",
-          session: activeChat ?? (text.length > 32 ? `${text.slice(0, 32)}…` : text),
-        },
-        ...list,
-      ]);
-    });
-    setInput("");
-    setFiles([]);
-    setRecording(false);
-  };
-
-  // Dummy download: no file is saved, only the button state changes.
-  const download = (id: number) => {
-    if (downloads[id]) return;
-    setDownloads((d) => ({ ...d, [id]: "loading" }));
-    downloadTimers.schedule(() => setDownloads((d) => ({ ...d, [id]: "done" })), 900);
-    downloadTimers.schedule(
-      () =>
-        setDownloads((d) => {
-          const next = { ...d };
-          delete next[id];
-          return next;
-        }),
-      2600,
-    );
-  };
-
-  /* -------------------------------- Routing ------------------------------- */
-
-  if (!isAuthenticated) {
-    return <LoginView email={email} onEmailChange={setEmail} onSignIn={signIn} />;
   }
 
-  const used = Math.min(142 + runs * 2, PLANS[plan].rpd);
-  const firstUser = messages.find((m) => m.role === "user");
-  const threadTitle = activeChat ?? (firstUser && firstUser.role === "user" ? firstUser.text : "Workspace");
-  const title =
-    currentView === "workspace"
-      ? threadTitle
-      : currentView === "analytics"
-      ? "Settings & Usage"
-      : currentView === "knowledge-base"
-      ? "Knowledge Base & Indexing"
-      : currentView === "context-migration"
-      ? "Context Distillation & Migration"
-      : "Artifacts";
+  function openThread(id: string | null) {
+    navigate("workspace");
+    void workspace.open(id);
+  }
+
+  async function signOut() {
+    setSignOutError("");
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+      await clear();
+    } catch (cause) {
+      setSignOutError(errorMessage(cause));
+    }
+  }
+
+  const prototype = ["analytics", "gallery", "context-migration"].includes(view);
+  const title = view === "workspace" ? workspace.thread?.title ?? titles.workspace : titles[view];
 
   return (
-    <div className="min-h-screen bg-canvas text-zinc-100 flex font-sans relative h-screen overflow-hidden antialiased">
-      <Sidebar
-        currentView={currentView}
-        onNavigate={go}
-        onOpenThread={openThread}
-        onSignOut={signOut}
-        sidebarOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-        activeChat={activeChat}
-        artifactCount={artifacts.length}
-        stage={stage}
-        plan={plan}
-        used={used}
-        email={email}
-      />
+    <div className="relative flex h-dvh min-h-0 overflow-hidden bg-canvas text-zinc-100 antialiased">
+      <Sidebar account={account} threads={workspace.threads} query={workspace.query} onSearch={workspace.setQuery} currentView={view}
+        activeThread={workspace.thread?.id} open={sidebarOpen} disabled={workspace.busy}
+        onClose={() => setSidebarOpen(false)} onNavigate={navigate} onNew={() => openThread(null)}
+        onThread={openThread} onSignOut={() => void signOut()} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          title={title}
-          stage={stage}
-          plan={plan}
-          email={email}
-          onOpenSidebar={() => setSidebarOpen(true)}
-          onNavigate={go}
-        />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4 sm:px-7">
+          <button aria-label="Open navigation" className="rounded-lg border border-zinc-800 p-2 text-zinc-200 hover:bg-zinc-800 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={18} /></button>
+          <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h1>
+          <div className="flex shrink-0 items-center gap-1.5 text-xs text-indigo-200">
+            <Radio size={15} />
+            <span>{workspace.busy ? "Streaming" : "Local routing"}</span>
+          </div>
+        </header>
+        {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}
+        {prototype && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
 
-        {currentView === "workspace" && (
-          <WorkspaceView
-            messages={messages}
-            stage={stage}
-            input={input}
-            setInput={setInput}
-            files={files}
-            setFiles={setFiles}
-            recording={recording}
-            setRecording={setRecording}
-            autoRoute={autoRoute}
-            setAutoRoute={setAutoRoute}
-            plan={plan}
-            email={email}
-            onSend={send}
-            onNavigate={go}
-          />
-        )}
-
-        {currentView === "knowledge-base" && <KnowledgeBaseView onNavigate={go} />}
-
-        {currentView === "context-migration" && <ContextMigrationView onNavigate={go} />}
-
-        {currentView === "analytics" && (
-          <AnalyticsView
-            plan={plan}
-            onPlanChange={setPlan}
-            range={range}
-            onRangeChange={setRange}
-            used={used}
-            runs={runs}
-          />
-        )}
-
-        {currentView === "gallery" && (
-          <GalleryView
-            artifacts={artifacts}
-            filter={filter}
-            onFilterChange={setFilter}
-            query={query}
-            onQueryChange={setQuery}
-            downloads={downloads}
-            onDownload={download}
-            onNavigate={go}
-          />
-        )}
+        {view === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
+          loading={workspace.loading} busy={workspace.busy} error={workspace.error}
+          failed={workspace.failed} onlineMode={account.mode} onSend={workspace.send} onCancel={workspace.cancel}
+          onRetry={workspace.retry} onThreadUpdate={workspace.update} />}
+        {view === "knowledge-base" && <KnowledgeBaseView onNavigate={navigate} />}
+        {view === "privacy" && <PrivacyView onNavigate={navigate} />}
+        {view === "account" && <AccountView account={account} onSessionChange={refresh} onSignedOut={clear} />}
+        {view === "help" && <HelpView />}
+        {view === "models" && <ModelsView />}
+        {view === "analytics" && <AnalyticsView used={142} runs={0} plan={plan} onPlanChange={setPlan} range={range} onRangeChange={setRange} />}
+        {view === "gallery" && <GalleryView artifacts={INITIAL_ARTIFACTS} filter={galleryFilter} onFilterChange={setGalleryFilter}
+          query={galleryQuery} onQueryChange={setGalleryQuery} downloads={{}} onDownload={() => navigate("workspace")} onNavigate={navigate} />}
+        {view === "context-migration" && <ContextMigrationView onNavigate={navigate} />}
       </div>
     </div>
   );
+}
+
+export default function App() {
+  const [session, setSession] = useState<SessionView | null>(null);
+  const [openingError, setOpeningError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [help, setHelp] = useState(false);
+
+  const refresh = useCallback(async () => {
+    setSession(await api<SessionView>("/api/auth/session"));
+    setOpeningError("");
+  }, []);
+
+  async function clear(message = "") {
+    window.history.replaceState(null, "", "/");
+    setNotice(message);
+    await refresh();
+  }
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get("auth");
+    if (result) {
+      setNotice(authNotices[result] ?? "");
+      url.searchParams.delete("auth");
+      window.history.replaceState(null, "", url);
+    }
+    void refresh().catch((cause) => setOpeningError(errorMessage(cause)));
+  }, [refresh]);
+
+  if (!session) {
+    return <main className="mx-auto max-w-lg space-y-5 px-5 py-14 text-zinc-100">
+      <div className="flex items-center gap-3 font-semibold"><Logo size={25} /> Nexus Gateway</div>
+      {openingError ? <>
+        <Notice tone="error">{openingError}</Notice>
+        <button className={secondaryButton} onClick={() => void refresh().catch((cause) => setOpeningError(errorMessage(cause)))}>Try again</button>
+      </> : <p role="status" className="text-sm text-zinc-400">Opening Nexus Gateway…</p>}
+    </main>;
+  }
+  if (session.level === "full") return <WorkspaceShell key={session.ownerId} account={session} refresh={refresh} clear={clear} />;
+  if (session.level !== "guest") {
+    return <AccountGate key={session.level} level={session.level} onChanged={refresh} onSignedOut={async (message) => {
+      if (!message) await api("/api/auth/logout", { method: "POST" });
+      await clear(message);
+    }} />;
+  }
+  if (help) return <HelpView onBack={() => setHelp(false)} />;
+  return <LoginView mode={session.mode} notice={notice} onSignedIn={refresh} onHelp={() => setHelp(true)} />;
 }

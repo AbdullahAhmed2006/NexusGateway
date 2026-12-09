@@ -15,6 +15,6 @@ export const inputClass =
   "outline-none transition duration-150 hover:border-zinc-700 " +
   "focus:border-indigo-500 focus:ring-[3px] focus:ring-indigo-500/25";
 
-export const oauthClass =
-  "flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-800 bg-zinc-900 text-sm font-medium text-zinc-200 " +
-  "transition duration-150 hover:border-zinc-700 hover:bg-zinc-800 active:scale-[0.98]";
+export const fieldClass = "mt-1.5 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/65 px-3 py-2.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/25";
+export const solidButton = "inline-flex items-center gap-2 rounded-lg bg-indigo-500 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 hover:text-zinc-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 disabled:cursor-not-allowed disabled:opacity-45";
+export const secondaryButton = "inline-flex items-center gap-2 rounded-lg border border-zinc-700/80 bg-zinc-900/70 px-3 py-2 text-sm text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 disabled:cursor-not-allowed disabled:opacity-45";

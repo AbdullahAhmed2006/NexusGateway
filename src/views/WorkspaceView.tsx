@@ -1,222 +1,177 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Code, Copy, Image as ImageIcon, Paperclip, Sparkles } from "lucide-react";
-import { ArtifactThumb } from "../components/ArtifactThumb";
-import { ChatInput } from "../components/ChatInput";
-import { MultiAgentIndicator } from "../components/MultiAgentIndicator";
-import { useTimers } from "../hooks/useTimers";
-import { SAMPLE_CODE, WORKSPACE_SUGGESTIONS } from "../lib/data";
-import type { Message, Plan, Setter, Stage, View } from "../lib/types";
+import type { FormEvent } from "react";
+import { Archive, ArrowUp, CircleStop, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { CodeBlock } from "../components/CodeBlock";
+import { Notice } from "../components/Notice";
+import type { Intent, Thread, TraceStep, Turn } from "../lib/types";
+import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
-type WorkspaceViewProps = {
-  messages: Message[];
-  stage: Stage;
-  input: string;
-  setInput: Setter<string>;
-  files: string[];
-  setFiles: Setter<string[]>;
-  recording: boolean;
-  setRecording: Setter<boolean>;
-  autoRoute: boolean;
-  setAutoRoute: Setter<boolean>;
-  plan: Plan;
-  email: string;
-  onSend: () => void;
-  onNavigate: (view: View) => void;
+type Props = {
+  thread: Thread | null;
+  turns: Turn[];
+  partial: Turn | null;
+  loading: boolean;
+  busy: boolean;
+  error: string;
+  failed: { prompt: string; intent: Intent | null } | null;
+  onlineMode: "local" | "hosted";
+  onSend: (prompt: string, intent: Intent | null) => void;
+  onCancel: () => void;
+  onRetry: () => void;
+  onThreadUpdate: (change: Partial<Pick<Thread, "title" | "pinned" | "archived">>) => Promise<void>;
 };
 
-/** Main chat area: thread, multi-agent status, and the composer. */
-export function WorkspaceView({
-  messages,
-  stage,
-  input,
-  setInput,
-  files,
-  setFiles,
-  recording,
-  setRecording,
-  autoRoute,
-  setAutoRoute,
-  plan,
-  email,
-  onSend,
-  onNavigate,
-}: WorkspaceViewProps) {
-  const [copiedId, setCopiedId] = useState<number | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const { schedule } = useTimers();
+const suggestions = [
+  "Write a Python example and then search the web",
+  'Find "deadline" in my document',
+  "Create a poster for the demo",
+];
 
-  // Extract friendly display name from email (e.g. huzaifa@... -> Huzaifa)
-  const userName = email
-    ? email.split("@")[0].replace(/[._]/g, " ").split(" ")[0].replace(/^\w/, (c) => c.toUpperCase())
-    : "Huzaifa";
+function showAnswer(answer: string) {
+  const fence = new RegExp("\\x60\\x60\\x60([a-z0-9+#-]*)\\r?\\n([\\s\\S]*?)\\r?\\n\\x60\\x60\\x60", "gi");
+  const rendered = [];
+  let cursor = 0;
+  for (const match of answer.matchAll(fence)) {
+    const index = match.index ?? 0;
+    if (index > cursor) rendered.push(<p key={cursor} className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{answer.slice(cursor, index).trim()}</p>);
+    rendered.push(<CodeBlock key={index + "-code"} language={match[1].toLowerCase()} code={match[2]} />);
+    cursor = index + match[0].length;
+  }
+  if (cursor < answer.length) rendered.push(<p key={cursor} className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{answer.slice(cursor).trim()}</p>);
+  return rendered;
+}
 
-  // Keep the newest message or status in view.
+function Trace({ steps, version }: { steps: TraceStep[]; version: string }) {
+  if (!steps.length) return null;
+  return (
+    <details className="rounded-xl border border-indigo-300/15 bg-indigo-500/[0.06] p-3">
+      <summary className="cursor-pointer text-sm font-medium text-indigo-200">
+        Routing trace <span className="ml-1 text-xs font-normal text-zinc-400">{steps.length} {steps.length === 1 ? "step" : "steps"} · profile v{version}</span>
+      </summary>
+      <ol className="mt-2 space-y-2">
+        {steps.map((step, index) => <li key={step.id} className="rounded-lg border border-white/[0.07] bg-canvas/65 px-3 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-sm font-medium capitalize"><GitBranch size={15} className="text-indigo-300" /> {step.intent}</span>
+            <span className={`text-xs capitalize ${step.status === "blocked" ? "text-amber-200" : "text-emerald-200"}`}>{step.status} · {step.durationMs} ms</span>
+          </div>
+          <p className="mt-1 text-xs text-zinc-300">{step.detail}{step.dependsOn.length ? ` · After step ${steps.findIndex((item) => item.id === step.dependsOn[0]) + 1}` : index ? " · Independent step" : ""}</p>
+          <p className="mt-1 break-all font-mono text-[11px] text-zinc-400">{step.provider} · {step.profile}</p>
+        </li>)}
+      </ol>
+    </details>
+  );
+}
+
+export function WorkspaceView({ thread, turns, partial, loading, busy, error, failed, onlineMode, onSend, onCancel, onRetry, onThreadUpdate }: Props) {
+  const [prompt, setPrompt] = useState("");
+  const [intent, setIntent] = useState<Intent | "auto">("auto");
+  const [renaming, setRenaming] = useState(false);
+  const [title, setTitle] = useState("");
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const visible = partial && !turns.some((turn) => turn.request_id === partial.request_id) ? [...turns, partial] : turns;
+
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-  }, [messages, stage]);
+    const container = scroll.current;
+    if (container) container.scrollTop = container.scrollHeight;
+  }, [turns.length, partial?.answer]);
 
-  const copyCode = (id: number) => {
-    try {
-      navigator.clipboard
-        .writeText(SAMPLE_CODE)
-        .then(() => {
-          setCopiedId(id);
-          schedule(() => setCopiedId(null), 1500);
-        })
-        .catch(() => {});
-    } catch {
-      /* clipboard unavailable */
-    }
-  };
+  useEffect(() => { setRenaming(false); setConfirmArchive(false); }, [thread?.id]);
+
+  function send(event?: FormEvent) {
+    event?.preventDefault();
+    if (!prompt.trim() || busy || loading) return;
+    onSend(prompt.trim(), intent === "auto" ? null : intent);
+    setPrompt("");
+  }
 
   return (
-    <>
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
-        <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 py-8">
-          {/* ── Empty State Hero ── */}
-          {messages.length === 0 && stage === 0 && (
-            <div className="flex flex-1 flex-col items-center justify-center text-center my-auto py-12">
-              <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-indigo-500/20 bg-indigo-500/10 shadow-lg mb-4">
-                <Sparkles size={26} className="text-indigo-400" />
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {thread && <div className="border-b border-white/[0.06] px-4 py-2.5 sm:px-7">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
+          {renaming ? (
+            <form className="flex w-full flex-wrap items-center gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              void onThreadUpdate({ title }).then(() => setRenaming(false), () => null);
+            }}>
+              <input className={`${fieldClass} !mt-0 min-w-0 flex-1`} required maxLength={100} aria-label="Conversation title" value={title} onChange={(event) => setTitle(event.target.value)} />
+              <button className={solidButton} type="submit">Save title</button>
+              <button className={secondaryButton} type="button" onClick={() => setRenaming(false)}>Cancel</button>
+            </form>
+          ) : <>
+            <button className={secondaryButton} disabled={busy || loading} onClick={() => { setTitle(thread.title); setRenaming(true); }}>
+              <Pencil size={14} /> Rename
+            </button>
+            <button className={secondaryButton} disabled={busy || loading} aria-pressed={thread.pinned} onClick={() => void onThreadUpdate({ pinned: !thread.pinned }).catch(() => null)}>
+              <Pin size={14} /> {thread.pinned ? "Unpin" : "Pin"}
+            </button>
+            {confirmArchive ? <>
+              <button className={solidButton} onClick={() => void onThreadUpdate({ archived: true }).catch(() => null)}>Confirm archive</button>
+              <button className={secondaryButton} onClick={() => setConfirmArchive(false)}>Cancel</button>
+            </> : <button className={secondaryButton} disabled={busy || loading} onClick={() => setConfirmArchive(true)}><Archive size={14} /> Archive</button>}
+          </>}
+        </div>
+      </div>}
+      <div className="min-h-0 flex-1 overflow-y-auto" ref={scroll}>
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-5 sm:px-7 sm:py-8">
+          {loading && <p role="status" className="text-sm text-zinc-400">Loading conversation…</p>}
+          {!visible.length && !busy && !loading && (
+            <section className="my-auto py-8 text-center sm:py-16">
+              <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl border border-indigo-300/20 bg-indigo-500/15 text-indigo-200"><Sparkles size={23} /></div>
+              <h2 className="text-2xl font-semibold tracking-tight sm:text-4xl">Start a conversation</h2>
+              <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-zinc-400">Try a code example or search your uploaded documents. Open the routing trace to see which steps ran.</p>
+              <div className="mx-auto mt-6 grid max-w-lg gap-2 text-left">
+                {suggestions.map((suggestion) => <button key={suggestion} onClick={() => { setPrompt(suggestion); textarea.current?.focus(); }}
+                  className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-surface px-3.5 py-3 text-left text-sm text-zinc-200 hover:border-indigo-400/40 hover:bg-indigo-500/10">
+                  <MessageSquare size={16} className="shrink-0 text-indigo-300" /> {suggestion}
+                </button>)}
               </div>
-
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-100">
-                Back at it, {userName}
-              </h2>
-              <p className="mt-2 max-w-md text-sm text-zinc-400 font-mono text-[13px]">
-                Nexus Multi-Agent Gateway is primed. Unified semantic context ready.
-              </p>
-
-              {/* Suggestions below empty state */}
-              <div className="mt-8 flex flex-wrap justify-center gap-2 max-w-xl">
-                {WORKSPACE_SUGGESTIONS.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => {
-                      setInput(s);
-                      textareaRef.current?.focus();
-                    }}
-                    className="rounded-full border border-zinc-800/80 bg-surface px-4 py-2 text-xs text-zinc-300 transition duration-150 hover:border-zinc-700 hover:text-zinc-50 hover:bg-zinc-800/60 shadow-sm"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
+            </section>
           )}
-
-          {/* ── Message Thread ── */}
-          <div className="space-y-6">
-            {messages.map((m) =>
-              m.role === "user" ? (
-                <div key={m.id} className="flex flex-col items-end gap-1.5">
-                  <div className="max-w-[80%] whitespace-pre-wrap break-words rounded-2xl bg-zinc-800 px-4 py-3 text-sm leading-[22px] text-white shadow-sm">
-                    {m.text}
-                  </div>
-                  {m.files.length > 0 && (
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {m.files.map((f) => (
-                        <span
-                          key={f}
-                          className="flex items-center gap-1.5 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-400"
-                        >
-                          <Paperclip size={11} />
-                          {f}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+          <div className="min-w-0 space-y-6" aria-label="Conversation">
+            {visible.map((turn) => <article key={turn.request_id} className="min-w-0 space-y-4">
+              <div className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
+              <div className="rounded-2xl border border-white/[0.07] bg-surface p-3.5 sm:p-5">
+                <p className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway <span className="text-xs font-normal text-zinc-400">Local preview</span></p>
+                <div className="space-y-3">{showAnswer(turn.answer)}
+                  <Trace steps={turn.trace.steps} version={turn.trace.version} />
                 </div>
-              ) : (
-                <div key={m.id} className="space-y-3">
-                  <div className="flex items-center gap-2 text-xs text-zinc-500">
-                    <Sparkles size={13} className="text-indigo-400" />
-                    <span className="font-semibold text-zinc-300">Nexus Gateway</span>
-                    <span>·</span>
-                    <Check size={12} className="text-emerald-400" />
-                    <span>Completed · 2 agents · 3.0s</span>
-                  </div>
-
-                  <p className="text-sm leading-[22px] text-zinc-200">
-                    Done. I split your request into two tasks and ran them in parallel. DeepSeek-V3 wrote the component
-                    below, and FLUX.1 rendered a visual to go with it.
-                  </p>
-
-                  <div className="grid gap-4 md:grid-cols-2 pt-1">
-                    {/* DeepSeek-V3 Code Card */}
-                    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800/60 bg-surface shadow-sm">
-                      <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
-                        <span className="h-2 w-2 rounded-full bg-indigo-400" />
-                        <span className="text-[13px] font-semibold text-zinc-200">DeepSeek-V3</span>
-                        <span className="flex items-center gap-1 rounded-full border border-zinc-700/80 px-2 py-0.5 text-[10px] text-zinc-400">
-                          <Code size={10} />
-                          Code
-                        </span>
-                        <button
-                          onClick={() => copyCode(m.id)}
-                          className="ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200"
-                        >
-                          {copiedId === m.id ? <Check size={12} className="text-emerald-400" /> : <Copy size={12} />}
-                          {copiedId === m.id ? "Copied" : "Copy"}
-                        </button>
-                      </div>
-                      <pre className="max-h-64 overflow-auto bg-zinc-950 p-3 font-mono text-xs leading-5 text-zinc-300">
-                        <code>{SAMPLE_CODE}</code>
-                      </pre>
-                      <p className="px-3 py-2 font-mono text-[11px] text-zinc-500">1.2k tokens · 2.2s</p>
-                    </div>
-
-                    {/* FLUX.1 Visual Card */}
-                    <div className="min-w-0 overflow-hidden rounded-xl border border-zinc-800/60 bg-surface shadow-sm">
-                      <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
-                        <span className="h-2 w-2 rounded-full bg-violet-400" />
-                        <span className="text-[13px] font-semibold text-zinc-200">FLUX.1</span>
-                        <span className="flex items-center gap-1 rounded-full border border-zinc-700/80 px-2 py-0.5 text-[10px] text-zinc-400">
-                          <ImageIcon size={10} />
-                          Image
-                        </span>
-                        <button
-                          onClick={() => onNavigate("gallery")}
-                          className="ml-auto rounded-md px-2 py-1 text-xs text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200"
-                        >
-                          View in Artifacts
-                        </button>
-                      </div>
-                      <div className="aspect-[4/3] bg-zinc-950">
-                        <ArtifactThumb kind="image" />
-                      </div>
-                      <p className="px-3 py-2 font-mono text-[11px] text-zinc-500">
-                        Placeholder image · 1024 × 1024 · 3.0s
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              ),
-            )}
-
-            <MultiAgentIndicator stage={stage} />
+              </div>
+            </article>)}
+            {busy && <p role="status" className="text-sm text-indigo-200">Receiving response…</p>}
           </div>
         </div>
       </div>
-
-      <ChatInput
-        input={input}
-        setInput={setInput}
-        files={files}
-        setFiles={setFiles}
-        recording={recording}
-        setRecording={setRecording}
-        autoRoute={autoRoute}
-        setAutoRoute={setAutoRoute}
-        plan={plan}
-        stage={stage}
-        onSend={onSend}
-        textareaRef={textareaRef}
-      />
-    </>
+      <div className="shrink-0 border-t border-white/[0.06] px-4 pb-3 pt-3 sm:px-7 sm:pb-5">
+        <form onSubmit={send} className="mx-auto max-w-[44.5rem] space-y-2">
+          {error && <Notice tone="error">{error}</Notice>}
+          {failed && !busy && <div className="flex flex-wrap gap-2">
+            <button type="button" className={secondaryButton} onClick={onRetry}><RotateCcw size={15} /> Retry last prompt</button>
+            <button type="button" className={secondaryButton} onClick={() => { setPrompt(failed.prompt); setIntent(failed.intent ?? "auto"); textarea.current?.focus(); }}>
+              <Pencil size={14} /> Edit last prompt
+            </button>
+          </div>}
+          <div className="rounded-2xl border border-indigo-300/20 bg-surface shadow-xl shadow-black/20 focus-within:border-indigo-300/50">
+            <textarea ref={textarea} className="block w-full resize-y rounded-t-2xl bg-transparent px-3.5 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
+              value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask Nexus Gateway" aria-label="Ask Nexus Gateway"
+              rows={2} maxLength={12000} onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
+              }} />
+            <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] px-3 py-2">
+              <select aria-label="Routing intent" value={intent} onChange={(event) => setIntent(event.target.value as Intent | "auto")}
+                className="max-w-[65%] rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
+                <option value="auto">Auto-route</option><option value="code">Code</option><option value="document">Document</option><option value="search">Web research</option><option value="media">Media</option>
+              </select>
+              {busy ? <button className={secondaryButton} type="button" onClick={onCancel}><CircleStop size={16} /> Stop</button>
+                : <button className={solidButton} disabled={!prompt.trim() || loading} type="submit"><ArrowUp size={16} /> Send</button>}
+            </div>
+          </div>
+          <p className="text-center text-[11px] text-zinc-400">{onlineMode === "local" ? "Local classroom demo" : "Hosted account · local routing preview"} · Conversations are saved to your account.</p>
+        </form>
+      </div>
+    </main>
   );
 }
