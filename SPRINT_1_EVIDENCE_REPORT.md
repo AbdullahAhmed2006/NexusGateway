@@ -4,7 +4,7 @@
 
 Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira. The `nexus-gateway` Vercel project uses Next.js on Node.js 24 with Supabase PostgreSQL and Auth and an Upstash Redis instance in the Mumbai region. The five SQL migrations were applied. A scoped `nexus_runtime` connection negotiated TLS 1.3 and could query documents only after entering the owner-scoped role. The loopback workspace uses Next.js 16.5.1, Node.js 24.14.0, PGlite and Ollama 0.40.6.
 
-On 12 December 2026 a protected Vercel deployment passed hosted password sign-in for two confirmed test accounts, protected conversation access, ordered SSE, and idempotent replay. It denied anonymous conversation access and disabled the demo inbox. `/api/ready` returned `503`. Custom mail delivery, Google and GitHub OAuth, and an HTTPS endpoint for the approved model remain pending. There is no verified public production URL. [Protected Vercel deployment](https://vercel.com/abdullahaa1516-6820s-projects/nexus-gateway/2u65sTqRX4LpFRfeEssTjK85Bcs8)
+On 12 December 2026 a protected Vercel deployment passed hosted password sign-in for two confirmed test accounts, protected conversation and document access, ordered SSE, and idempotent replay. It denied anonymous conversation access and disabled the demo inbox. `/api/ready` returned `503`. Custom mail delivery, Google and GitHub OAuth, and an HTTPS endpoint for the approved model remain pending. Public production is pending. [Protected Vercel deployment](https://vercel.com/abdullahaa1516-6820s-projects/nexus-gateway/ERutepuVyhZ6XoDaNjvGXndZcjdL)
 
 ## Current build evidence
 
@@ -13,7 +13,8 @@ On 12 December 2026 a protected Vercel deployment passed hosted password sign-in
 - A separate PostgreSQL migration test exercised the restricted runtime role, profile provisioning, and tenant-scoped routing preferences. A direct document read outside the owner role was denied.
 - In Chrome the inspector stayed usable during a real code request. Closing and reopening it during generation preserved the result. The inspector changed to Saved and the trace named `gemma4:e4b`.
 - The revised router passed a synthetic HTTPS provider test. Two accounts exercised opt-in isolation, withdrawal during on-premises failure, minimal fallback payloads, one format repair, zero model calls when no provider qualified, and no extra calls on replay.
-- Hosted history recovered from PostgreSQL and subsequently returned the same saved turn from Upstash. A targeted test evicted the synthetic conversation entry and checked recovery of the persisted turn. The authenticated history route reports the cache read in `Server-Timing` for the latency acceptance check.
+- Hosted history recovered from PostgreSQL after targeted eviction of the synthetic Upstash cache entry. The cache read measured **3.29 ms P95** from 20 authenticated cache hits on the protected Mumbai deployment. The target was under 50 ms.
+- Hosted document upload and matching preserved the exact cited excerpt. The SSE stream sent a separate text export with the document reference. Replay and reloading the thread preserved both stored results. The second account could see neither the document nor the conversation.
 - The loopback Ollama relay refused anonymous requests, unsupported routes and oversized requests, then streamed valid code from the installed `gemma4:e4b` model.
 - Vercel's source manifest was checked before upload. It excludes local environment files, demo account data, generated output and signing keys.
 
@@ -36,7 +37,7 @@ On 12 December 2026 a protected Vercel deployment passed hosted password sign-in
 | DP-02 Tenant isolation | SCRUM-62 | Owner checks and RLS for threads, preferences, documents, profiles, and avatars. Tested separate runtime role and owner role. | Hosted Redis and data-service isolation. Chroma, wallets, and external job stores remain outside this release candidate. |
 | DP-03 Encryption and secrets | SCRUM-65 | TLS configuration, restricted database role, signed cookies, encrypted factor secrets, and browser security headers. | Negotiated TLS, hosted at-rest controls and deployment secret scans. |
 | DP-05 Content rights | SCRUM-66 | Rights notice, explicit upload acknowledgement, separate training consent. | External provider data-use agreements before authorization. |
-| SM-01 Persistent history | SCRUM-69 | Ordered history, reload on another authenticated session, hosted cache miss, Upstash hit and the saved turn recovered after eviction. | Hosted P95 target and public release. |
+| SM-01 Persistent history | SCRUM-69 | Ordered history, reload on another authenticated session, recovery after Upstash eviction, and 3.29 ms P95 across 20 hosted cache reads. | Retention policy and public release. |
 | SM-06 Thread organization | SCRUM-67 | Create, rename, pin, search, and archive with ownership. | Hosted multi-device walkthrough. |
 | NFR-04 Browser compatibility | SCRUM-68 | Prior build passed Chrome and Edge at 360, 768 and 1440 pixels. | Firefox and Safari checks plus hosted browser matrix. |
 | NFR-05 Approved integrations | SCRUM-70 | Pinned Gemma model, separated provider configuration and an opt-in fallback. Installed Ollama model reports Apache-2.0. | Service terms and licensed model inventory for the actual deployment. |
@@ -77,7 +78,7 @@ The selected slice contains eight of the 15 stories and seven corresponding impl
 | SCRUM-75 IR-07 | Owner-checked plans reject unknown intents, excessive fan-out, out-of-order dependencies and more than eight tasks. Model calls reserve allowance before dispatch. | Hosted quota and policy verification. |
 | SCRUM-76 IR-04 | Trace reports the service, model, version, duration, blocked reason and dependencies. The trace itself carries no source prompt or credentials. | Hosted trace. |
 | SCRUM-77 IR-08 | Clarification before generation, one repair of a split prompt, one model format repair, and an eligible fallback after on-premises failure. | External fallback on the hosted services. |
-| SCRUM-78 IR-05 | Ordered, separately typed code, document evidence, export artifacts and notices. Tests reopened the conversation and recovered the original evidence and export. | Hosted stream and result persistence. |
+| SCRUM-78 IR-05 | Ordered, separately typed code, document evidence, export artifacts and notices. The protected hosted stream, replay and history preserved the original citation and export. Real code output passed locally. | Hosted code generation and public release. |
 | SCRUM-83 UI-03 | Collapsible inspector with run status, saved excerpts and document references, suggested code, and document status. | Hosted browser walkthrough. |
 | SCRUM-85 DP-07 | On-premises default and explicit external authorization bound to the endpoint and model digest. The isolated test checked payload scope and revocation at dispatch. | External service approval and data-flow verification. |
 | SCRUM-86 UI-06 | Durable reservation and replay using the same request ID. An edited prompt opens a new run. Model allowances do not increment for replay. | Hosted disconnect, quota and retry verification. Wallet billing remains outside the slice. |
