@@ -15,21 +15,24 @@ On 12 December 2026 a protected Vercel deployment passed hosted password sign-in
 - The revised router passed a synthetic HTTPS provider test. Two accounts exercised opt-in isolation, withdrawal during on-premises failure, minimal fallback payloads, one format repair, zero model calls when no provider qualified, and no extra calls on replay.
 - Hosted history recovered from PostgreSQL after targeted eviction of the synthetic Upstash cache entry. The cache read measured **3.29 ms P95** from 20 authenticated cache hits on the protected Mumbai deployment. The target was under 50 ms.
 - Hosted document upload and matching preserved the exact cited excerpt. The SSE stream sent a separate text export with the document reference. Replay and reloading the thread preserved both stored results. The second account could see neither the document nor the conversation.
+- The hosted app redeemed Supabase-generated confirmation and recovery tokens once, rejected unverified sign-in, revoked sessions after a password change, and routed OAuth cancellation to the configured origin. The tests used generated links. Mail delivery and successful Google/GitHub sign-in remain pending.
+- Hosted authenticator enrollment, challenge, replay rejection, recovery and mandatory reenrollment passed on a synthetic account.
 - The loopback Ollama relay refused anonymous requests, unsupported routes and oversized requests, then streamed valid code from the installed `gemma4:e4b` model.
 - Vercel's source manifest was checked before upload. It excludes local environment files, demo account data, generated output and signing keys.
+- The protected deployment served HTTPS and the expected browser protection headers. Eight initial client bundles were checked against ten configured credential types. No matching credential was found in those bundles.
 
 ## Sprint 1 stories
 
 | Story | Jira | Development evidence | Pending production evidence |
 | --- | --- | --- | --- |
-| AM-01 Email registration | SCRUM-52 | Email and minimum password validation, one-time verification, duplicate-safe profile creation. Hosted confirmation supports cross-device token links. | Supabase project and inbox delivery. |
+| AM-01 Email registration | SCRUM-52 | Email and minimum password validation, duplicate-safe profile creation and one-time redemption of a hosted Supabase confirmation token. | Hosted signup and inbox delivery. |
 | AM-02 Secure sign-in | SCRUM-53 | Signed sessions, owner-scoped resources, revocation and negative checks. Two confirmed test accounts signed in on the protected deployment. | Sign-in on the public release. |
-| AM-03 Federated sign-in | SCRUM-55 | Google and GitHub PKCE initiation and fixed callback. | Provider credentials, successful and cancelled journeys, and live account linking. |
-| AM-04 Authenticator | SCRUM-54 | QR enrollment, authenticator-only challenge, bad-code and replay rejection. | Hosted enrollment and challenge. |
+| AM-03 Federated sign-in | SCRUM-55 | Google and GitHub PKCE initiation and tested hosted cancellation redirect to the configured origin. | Provider credentials, live sign-in, cancellation at the providers, and account linking. |
+| AM-04 Authenticator | SCRUM-54 | Hosted QR enrollment, authenticator-only challenge, bad-code and replay rejection. | Public release. |
 | AM-05 Profile and avatar | SCRUM-58 | Unicode profile, file validation, private avatar and two-account check. | Hosted database and image flow. |
-| AM-06 Password reset | SCRUM-57 | Non-enumerating response, single-use link, new password, revocation and notification. Hosted reset has a separate recovery-token path. | Supabase email delivery and expiry, HTTPS recovery, and notification delivery. |
+| AM-06 Password reset | SCRUM-57 | Non-enumerating response, single-use link and reset tested. The hosted reset revoked existing sessions and accepted the new password. | Supabase email delivery and expiry and security notification delivery. |
 | AM-07 Session review | SCRUM-56 | View devices and revoke one or all. Owner and revocation checks. | Second device on the hosted site. |
-| AM-08 Two-factor recovery | SCRUM-61 | Ten codes, one-time redemption, notification, and mandatory TOTP re-enrollment. | Hosted mail and re-enrollment. |
+| AM-08 Two-factor recovery | SCRUM-61 | Hosted single-use recovery, session revocation, and mandatory TOTP re-enrollment. | Hosted security mail delivery. |
 | UI-01 Streaming workspace | SCRUM-60 | Ordered SSE, persisted results after a lost connection, and desktop/mobile workspace. | HTTPS streaming through the selected host. |
 | UI-02 Code blocks | SCRUM-59 | Highlighting, line numbers, raw copy, and source download. Real model code remains typed source data. | Browser acceptance on the hosted build. |
 | UI-05 Help and examples | SCRUM-64 | Searchable pages before authentication. | Hosted walkthrough. |
