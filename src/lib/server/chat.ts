@@ -5,11 +5,12 @@ import { forOwner } from "./db";
 import type { Sql } from "./db";
 import { HttpError } from "./http";
 import { modelCallsPerDay, permitsRemote, readRoutingPreference } from "./provider-policy";
-import { generateCode, hasConfiguredModel, ProviderFailure, selectCodeProvider } from "./providers";
+import { codeInputFits, generateCode, hasConfiguredModel, ProviderFailure, selectCodeProvider } from "./providers";
+import type { CodeProvider } from "./providers";
 import { emptyTrace, planPrompt, registryVersion, renderLocalExample, validatePlan } from "./routing";
 import { localMode } from "./settings";
 
-type PlannedStep = ReturnType<typeof planPrompt>[number];
+type PlannedStep = ReturnType<typeof planPrompt>["steps"][number];
 type Reservation = {
   ownerId: string;
   threadId: string;
@@ -17,6 +18,7 @@ type Reservation = {
   prompt: string;
   manual: Intent | null;
   plan: PlannedStep[];
+  repairedPlan: boolean;
   allowRemote: boolean;
   modelCalls: number;
 };
@@ -69,7 +71,7 @@ async function findTurn(sql: Sql, ownerId: string, threadId: string, requestId: 
 }
 
 export async function reserveTurn(ownerId: string, threadId: string, requestId: string, prompt: string, manual: Intent | null) {
-  const plan = planPrompt(prompt, manual);
+  const { steps: plan, repaired: repairedPlan } = planPrompt(prompt, manual);
   if (!validatePlan(plan.map(({ task }) => task))) throw new HttpError(422, "Use up to eight ordered tasks with supported dependencies.");
   const requestDigest = await digest("turn request", JSON.stringify([prompt, manual]));
   return forOwner(ownerId, async (sql): Promise<{ turn: Turn } | { reservation: Reservation }> => {
@@ -95,7 +97,7 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
     }
 
     const preference = await readRoutingPreference(sql, ownerId);
-    const codeTasks = plan.filter(({ task, input }) => task.intent === "code" && input.length <= 3500).length;
+    const codeTasks = plan.filter(({ task, input }) => task.intent === "code" && codeInputFits(input)).length;
     const modelCalls = hasConfiguredModel(preference.allow_remote) ? codeTasks * 2 : 0;
     if (modelCalls) {
       const [limit] = await sql.query<{ total: number }>(`
@@ -108,13 +110,75 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
       INSERT INTO nexus.turn_jobs (owner_id, thread_id, request_id, request_digest, state, model_calls)
       VALUES ($1, $2, $3, $4, 'running', $5)
     `, [ownerId, threadId, requestId, requestDigest, modelCalls]);
-    return { reservation: { ownerId, threadId, requestId, prompt, manual, plan, allowRemote: preference.allow_remote, modelCalls } };
+    return { reservation: { ownerId, threadId, requestId, prompt, manual, plan, repairedPlan, allowRemote: preference.allow_remote, modelCalls } };
   });
 }
 
-async function produce(job: Reservation) {
+async function dispatchCode(ownerId: string, adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void) {
+  const start = () => generateCode(adapter, input, repair, deadline, onDispatch);
+  if (adapter.entry.environment !== "external") return start();
+
+  const dispatch = await forOwner(ownerId, async (sql) => {
+    // Start the request under the same owner lock used to change consent.
+    await lockOwner(sql, ownerId);
+    if (!(await readRoutingPreference(sql, ownerId)).allow_remote) return null;
+    const response = start();
+    void response.catch(() => undefined);
+    return { response };
+  });
+  if (!dispatch) throw new ProviderFailure("consent");
+  return dispatch.response;
+}
+
+async function produceCode(job: Reservation, step: PlannedStep, deadline: number, onDispatch: () => void) {
+  const { ownerId } = job;
+  const { task, input } = step;
+  const allowRemote = job.modelCalls > 0 && job.allowRemote && await permitsRemote(ownerId);
+  let adapter = job.modelCalls > 0 ? await selectCodeProvider(allowRemote, input) : null;
+  if (!adapter) return null;
+
+  let repair = false;
+  let failure: ProviderFailure["category"] = "unavailable";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const output = await dispatchCode(ownerId, adapter, input, repair, deadline, onDispatch);
+      const result: TaskResult = { taskId: task.id, intent: task.intent, kind: "code", ...output };
+      const detail = repair ? "Validated source after one format repair" : "Validated source returned by the selected model";
+      return { entry: adapter.entry, result, status: "complete" as const, detail };
+    } catch (error) {
+      if (!(error instanceof ProviderFailure)) throw error;
+      failure = error.category;
+      if (attempt === 1 || Date.now() >= deadline) break;
+      if (failure === "format") {
+        repair = true;
+        continue;
+      }
+      if (failure !== "unavailable" || adapter.entry.environment === "external" || !allowRemote || !await permitsRemote(ownerId)) break;
+      const fallback = await selectCodeProvider(true, input, adapter.entry.id);
+      if (!fallback) break;
+      adapter = fallback;
+    }
+  }
+
+  const details: Record<ProviderFailure["category"], string> = {
+    "timed-out": "Model time limit reached",
+    format: "Model output could not be validated",
+    consent: "External model permission was withdrawn",
+    unavailable: "Selected model service became unavailable",
+  };
+  const detail = details[failure];
+  return {
+    entry: adapter.entry,
+    result: notice(step, detail + ". Edit the prompt to start a new model request."),
+    status: failure === "consent" ? "blocked" as const : "failed" as const,
+    detail,
+  };
+}
+
+async function produce(job: Reservation, onDispatch: () => void) {
   const { plan, ownerId, manual } = job;
   const trace: RouteTrace = emptyTrace(manual);
+  if (job.repairedPlan) trace.repairedPlan = true;
   const results: TaskResult[] = [];
   const deadline = Date.now() + 44_000;
   if (!plan.length) return { results, trace, answer: clarify };
@@ -148,30 +212,15 @@ async function produce(job: Reservation) {
       detail = `No eligible ${service} provider`;
       result = notice(step, task.intent === "search" ? "Web research is unavailable. No search provider is active." : "Media generation is unavailable. No media provider is active.");
     } else {
-      const adapter = job.modelCalls ? await selectCodeProvider(job.allowRemote, input) : null;
-      const canSend = adapter && (adapter.entry.environment !== "external" || await permitsRemote(ownerId));
-      if (adapter && canSend) {
-        provider = adapter.entry.provider;
-        model = adapter.entry.model;
-        profile = `${adapter.entry.id}@${adapter.entry.version}`;
-        let repaired = false;
-        try {
-          let output;
-          try { output = await generateCode(adapter, input, false, deadline); }
-          catch (error) {
-            if (!(error instanceof ProviderFailure) || error.category !== "format") throw error;
-            if (adapter.entry.environment === "external" && !await permitsRemote(ownerId)) throw new ProviderFailure("unavailable");
-            repaired = true;
-            output = await generateCode(adapter, input, true, deadline);
-          }
-          result = { taskId: task.id, intent: task.intent, kind: "code", ...output };
-          detail = repaired ? "Validated source after one format repair" : "Validated source returned by the selected model";
-        } catch (error) {
-          if (!(error instanceof ProviderFailure)) throw error;
-          status = "failed";
-          detail = error.category === "timed-out" ? "Model time limit reached" : error.category === "format" ? "Model output could not be validated" : "Selected model service became unavailable";
-          result = notice(step, detail + ". Edit the prompt to start a new model request.");
-        }
+      const generated = await produceCode(job, step, deadline, onDispatch);
+      if (generated) {
+        const { entry } = generated;
+        provider = entry.provider;
+        model = entry.model;
+        profile = `${entry.id}@${entry.version}`;
+        status = generated.status;
+        result = generated.result;
+        detail = entry.environment === "external" ? `External fallback. ${generated.detail}` : generated.detail;
       } else if (localMode && !hasConfiguredModel(job.allowRemote)) {
         status = "preview";
         detail = "Selected a local language example";
@@ -190,13 +239,24 @@ async function produce(job: Reservation) {
   }
 
   const answer = results.map((result) => (results.length > 1 ? `${result.intent[0].toUpperCase()}${result.intent.slice(1)}\n` : "") + summarizeResult(result)).join("\n\n");
-  return { trace, results, answer };
+  const outputs = results.flatMap((result): TaskResult[] => {
+    if (result.kind !== "evidence") return [result];
+    return [result, {
+      taskId: result.taskId, intent: result.intent, kind: "artifact", summary: "Download evidence",
+      file: {
+        name: `nexus-${result.taskId}-evidence.txt`,
+        text: `${result.source.name}\nDocument reference ${result.source.id}\n\n${result.source.excerpt}\n`,
+      },
+    }];
+  });
+  return { trace, results: outputs, answer };
 }
 
 export async function finishTurn(job: Reservation) {
   const { ownerId, threadId, requestId, prompt } = job;
+  let callsUsed = 0;
   try {
-    const output = await produce(job);
+    const output = await produce(job, () => { callsUsed++; });
     return await forOwner(ownerId, async (sql) => {
       const updated = await sql.query(`
         UPDATE nexus.threads SET revision = revision + 1, updated_at = now()
@@ -208,14 +268,15 @@ export async function finishTurn(job: Reservation) {
         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
         RETURNING request_id, prompt, answer, trace, results, created_at
       `, [ownerId, threadId, requestId, prompt, output.answer, JSON.stringify(output.trace), JSON.stringify(output.results)]);
-      await sql.query("UPDATE nexus.turn_jobs SET state = 'complete' WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3", [ownerId, threadId, requestId]);
+      await sql.query("UPDATE nexus.turn_jobs SET state = 'complete', model_calls = $4 WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3", [ownerId, threadId, requestId, callsUsed]);
       return turn;
     });
   } catch (error) {
     const publicMessage = error instanceof HttpError ? error.message : "This response could not be saved. Edit the prompt and try again.";
     await forOwner(ownerId, (sql) => sql.query(`
-      UPDATE nexus.turn_jobs SET state = 'failed', error = $4 WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3 AND state = 'running'
-    `, [ownerId, threadId, requestId, publicMessage])).catch(() => null);
+      UPDATE nexus.turn_jobs SET state = 'failed', error = $4, model_calls = $5
+      WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3 AND state = 'running'
+    `, [ownerId, threadId, requestId, publicMessage, callsUsed])).catch(() => null);
     throw new HttpError(503, publicMessage);
   }
 }

@@ -6,7 +6,7 @@ import { api, dateLabel, errorMessage } from "../lib/client";
 import type { DocumentRecord, Turn } from "../lib/types";
 import { Notice } from "./Notice";
 
-export function WorkspaceInspector({ latest, busy, onClose }: { latest?: Turn; busy: boolean; onClose: () => void }) {
+export function WorkspaceInspector({ turns, latest, busy, onClose }: { turns: Turn[]; latest?: Turn; busy: boolean; onClose: () => void }) {
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -18,6 +18,10 @@ export function WorkspaceInspector({ latest, busy, onClose }: { latest?: Turn; b
     const timer = window.setInterval(load, 10_000);
     return () => { clearInterval(timer); cancel.abort(); };
   }, [latest?.request_id, busy]);
+
+  const evidence = turns.flatMap((turn) => (turn.results ?? []).flatMap((result) => result.kind === "evidence" ? [{
+    id: `${turn.request_id}-${result.taskId}`, savedAt: turn.created_at, source: result.source,
+  }] : [])).slice(-4).reverse();
 
   return (
     <aside aria-label="Workspace inspector" className="max-h-[min(38dvh,22rem)] shrink-0 overflow-y-auto border-b border-white/[0.08] bg-surface px-4 py-3 sm:px-7">
@@ -31,9 +35,16 @@ export function WorkspaceInspector({ latest, busy, onClose }: { latest?: Turn; b
           <section>
             <h3 className="text-xs font-semibold text-zinc-200">Current response</h3>
             <p className="mt-1 text-xs text-zinc-400">{busy ? "Processing" : latest ? "Saved" : "Waiting for a prompt"}</p>
-            {latest?.results?.map((result) => result.kind !== "notice" && <p key={result.taskId} className="mt-1 break-words text-xs text-zinc-300">
-              {result.kind === "evidence" ? `Verified excerpt · ${result.source.name}` : `Suggested source · ${result.language}`}
+            {latest?.results?.map((result) => result.kind === "code" && <p key={result.taskId} className="mt-1 break-words text-xs text-zinc-300">
+              Suggested code · {result.language}
             </p>)}
+            <h3 className="mt-3 text-xs font-semibold text-zinc-200">Saved document evidence</h3>
+            {!evidence.length && <p className="mt-1 text-xs text-zinc-400">No document quotes in this conversation.</p>}
+            {evidence.map(({ id, savedAt, source }) => <details key={id} className="mt-2 rounded-md border border-zinc-700 p-2 text-xs">
+              <summary className="cursor-pointer break-words text-zinc-200">{source.name} · Document quote</summary>
+              <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-2 border-indigo-300/50 pl-2 text-zinc-300">{source.excerpt}</blockquote>
+              <p className="mt-2 break-all text-zinc-400">Reference {source.id} · Saved {dateLabel(savedAt)}</p>
+            </details>)}
           </section>
           <section>
             <h3 className="text-xs font-semibold text-zinc-200">Your documents</h3>

@@ -43,7 +43,7 @@ export function ProviderPreference() {
       {error && <Notice tone="error">{error}</Notice>}
       {settings && <div className="space-y-2 text-sm text-zinc-300">
         <p>{allowed ? "External coding provider allowed" : "On-premises only"}{settings.preference.updated_at ? ` · ${dateLabel(settings.preference.updated_at)}` : ""}</p>
-        <p>{settings.callsReserved} of {settings.dailyLimit} daily model calls reserved, including possible format repairs.</p>
+        <p>{settings.callsReserved} of {settings.dailyLimit} model calls used or reserved in the last 24 hours.</p>
       </div>}
       {remoteAvailable || allowed ? (
         <button className={allowed ? secondaryButton : solidButton} disabled={saving} onClick={() => void save(!allowed)}>

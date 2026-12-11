@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Intent } from "../types";
 import { isLoopback, localMode } from "./settings";
-import { registryVersion } from "./routing";
+import { modelCallsPerDay, registryVersion } from "./routing";
 
 const approvedModels = {
   "gemma4:e4b": "c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb",
@@ -17,6 +17,7 @@ export type ModelProfile = {
   environment: "on-premises" | "external" | "local";
   active: boolean;
   inputCharacters: number;
+  dailyCallLimit?: number;
   outputProtocol: string;
   billing: string;
   reviewedAt: string;
@@ -24,7 +25,7 @@ export type ModelProfile = {
 };
 
 type OllamaModel = keyof typeof approvedModels;
-type Provider = { entry: ModelProfile; base: URL; token?: string; digest: string };
+export type CodeProvider = { entry: ModelProfile; base: URL; token?: string; digest: string };
 export type CodeOutput = { summary: string; language: string; code: string };
 
 const schema = {
@@ -37,6 +38,12 @@ const schema = {
     code: { type: "string", maxLength: 12000, minLength: 1 },
   },
 };
+
+const inputCharacters = 3500;
+
+export function codeInputFits(input: string) {
+  return input.length <= inputCharacters && Buffer.byteLength(input, "utf8") <= 6500;
+}
 
 function selectedModel() {
   const name = process.env.NEXUS_OLLAMA_MODEL ?? "gemma4:e4b";
@@ -68,7 +75,7 @@ function profiles() {
     const entry: ModelProfile = {
       id, version: registryVersion, provider: "Ollama", model: model ?? "Unavailable",
       intents: ["code"], status: active ? "active" : "unconfigured",
-      environment: external ? "external" : "on-premises", active, inputCharacters: 3500,
+      environment: external ? "external" : "on-premises", active, inputCharacters, dailyCallLimit: modelCallsPerDay,
       outputProtocol: "NDJSON with validated source objects",
       billing: "Owner-operated model service",
       reviewedAt: "2026-12-09", kind: "model",
@@ -101,11 +108,11 @@ export function getModelRegistry(): ModelProfile[] {
   ];
 }
 
-function providerHeaders(adapter: Provider) {
+function providerHeaders(adapter: CodeProvider) {
   return { "Content-Type": "application/json", ...(adapter.token ? { Authorization: "Bearer " + adapter.token } : {}) };
 }
 
-async function ping(adapter: Provider) {
+async function ping(adapter: CodeProvider) {
   try {
     const response = await fetch(new URL("api/tags", adapter.base), {
       headers: providerHeaders(adapter), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(2500),
@@ -119,10 +126,11 @@ async function ping(adapter: Provider) {
   }
 }
 
-export async function selectCodeProvider(allowRemote: boolean, input: string) {
+export async function selectCodeProvider(allowRemote: boolean, input: string, exclude?: string) {
+  if (!codeInputFits(input)) return null;
   for (const { adapter } of profiles()) {
     if (!adapter || (!allowRemote && adapter.entry.environment === "external")) continue;
-    if (input.length > adapter.entry.inputCharacters || Buffer.byteLength(input, "utf8") > 6500) continue;
+    if (adapter.entry.id === exclude) continue;
     if (await ping(adapter)) return adapter;
   }
   return null;
@@ -138,7 +146,7 @@ export function remoteProviderKey() {
 }
 
 export class ProviderFailure extends Error {
-  constructor(readonly category: "format" | "unavailable" | "timed-out") {
+  constructor(readonly category: "format" | "unavailable" | "timed-out" | "consent") {
     super("The configured model did not finish this task.");
   }
 }
@@ -157,7 +165,7 @@ function parseCode(content: string): CodeOutput {
   }
 }
 
-export async function generateCode(adapter: Provider, input: string, repair: boolean, deadline: number) {
+export async function generateCode(adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void) {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new ProviderFailure("timed-out");
   const signal = AbortSignal.timeout(remaining);
@@ -165,6 +173,7 @@ export async function generateCode(adapter: Provider, input: string, repair: boo
     + "Use no Markdown fences. Return the source as text. Do not call tools or run commands."
     + (repair ? " The earlier response was malformed. Conform to every JSON field and limit." : "");
   try {
+    onDispatch();
     const response = await fetch(new URL("api/chat", adapter.base), {
       method: "POST", headers: providerHeaders(adapter), cache: "no-store", redirect: "error", signal,
       body: JSON.stringify({

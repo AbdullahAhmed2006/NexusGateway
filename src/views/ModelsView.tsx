@@ -8,6 +8,7 @@ import type { Intent } from "../lib/types";
 type Model = {
   id: string; version: string; provider: string; model: string; intents: Intent[]; status: string;
   environment: string; inputCharacters: number; outputProtocol: string; billing: string; reviewedAt: string;
+  dailyCallLimit?: number;
 };
 
 export function ModelsView() {
@@ -31,6 +32,7 @@ export function ModelsView() {
               ["Provider", model.provider], ["Model", model.model], ["Environment", model.environment], ["Intents", model.intents.join(", ")],
               ["Input limit", model.inputCharacters.toLocaleString() + " characters"], ["Output", model.outputProtocol],
               ["Billing", model.billing], ["Reviewed", model.reviewedAt],
+              ...(model.dailyCallLimit ? [["Account limit", `${model.dailyCallLimit} model calls per day`]] : []),
             ].map(([label, value]) => <div key={label}><dt className="text-xs text-zinc-400">{label}</dt><dd className="mt-0.5 capitalize">{value}</dd></div>)}
           </dl>
         </section>)}

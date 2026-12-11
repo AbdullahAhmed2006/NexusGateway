@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Archive, ArrowUp, CircleStop, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
 import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
 import { WorkspaceInspector } from "../components/WorkspaceInspector";
-import type { Intent, Thread, TraceStep, Turn } from "../lib/types";
+import { downloadText } from "../lib/client";
+import type { Intent, RouteTrace, Thread, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
 type Props = {
@@ -44,13 +45,14 @@ function showAnswer(answer: string) {
   return rendered;
 }
 
-function Trace({ steps, version }: { steps: TraceStep[]; version: string }) {
+function Trace({ steps, version, repairedPlan }: RouteTrace) {
   if (!steps.length) return null;
   return (
     <details className="rounded-xl border border-indigo-300/15 bg-indigo-500/[0.06] p-3">
       <summary className="cursor-pointer text-sm font-medium text-indigo-200">
         Routing trace <span className="ml-1 text-xs font-normal text-zinc-400">{steps.length} {steps.length === 1 ? "step" : "steps"} · profile v{version}</span>
       </summary>
+      {repairedPlan && <p className="mt-2 text-xs text-zinc-300">The router kept instructions that continue the previous task together.</p>}
       <ol className="mt-2 space-y-2">
         {steps.map((step, index) => <li key={step.id} className="rounded-lg border border-white/[0.07] bg-canvas/65 px-3 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -120,7 +122,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           </>)}
         </div>
       </div>
-      {inspector && <WorkspaceInspector latest={visible.at(-1)} busy={busy} onClose={() => setInspector(false)} />}
+      {inspector && <WorkspaceInspector turns={turns} latest={visible.at(-1)} busy={busy} onClose={() => setInspector(false)} />}
       <div className="min-h-0 flex-1 overflow-y-auto" ref={scroll}>
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-5 sm:px-7 sm:py-8">
           {loading && <p role="status" className="text-sm text-zinc-400">Loading conversation…</p>}
@@ -142,9 +144,13 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
               <div className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
               <div className="rounded-2xl border border-white/[0.07] bg-surface p-3.5 sm:p-5">
                 <p className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway</p>
-                <div className="space-y-3">{turn.results?.length ? turn.results.map((result) => (
+                <div className="space-y-3">{turn.results?.length ? turn.results.map((result) => result.kind === "artifact" ? (
+                  <button key={`${result.taskId}-artifact`} type="button" className={secondaryButton} onClick={() => downloadText(result.file.name, result.file.text)}>
+                    <Download size={14} /> {result.summary}
+                  </button>
+                ) : (
                   <section key={result.taskId} className="space-y-2">
-                    {turn.results!.length > 1 && <h3 className="text-xs font-semibold capitalize text-indigo-200">{result.intent}</h3>}
+                    {turn.trace.steps.length > 1 && <h3 className="text-xs font-semibold capitalize text-indigo-200">{result.intent}</h3>}
                     <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{result.summary}</p>
                     {result.kind === "code" && <CodeBlock code={result.code} language={result.language} />}
                     {result.kind === "evidence" && <blockquote className="space-y-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm">
@@ -153,7 +159,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                     </blockquote>}
                   </section>
                 )) : showAnswer(turn.answer)}
-                  <Trace steps={turn.trace.steps} version={turn.trace.version} />
+                  <Trace {...turn.trace} />
                   {!busy && turn.trace.steps.some((step) => step.status === "failed" || step.status === "blocked") &&
                     <button type="button" className={secondaryButton} onClick={() => { setPrompt(turn.prompt); setIntent(turn.trace.manual ?? "auto"); textarea.current?.focus(); }}><Pencil size={14} /> Revise prompt</button>}
                 </div>

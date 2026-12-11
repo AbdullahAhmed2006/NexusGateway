@@ -1,0 +1,15 @@
+.env
+.env.*
+.nexus-local
+.nexus-local/**
+.vercel/
+.next/
+node_modules/
+supabase/.temp
+supabase/.temp/**
+AGENTS.md
+*.key
+*.pem
+*.pfx
+*.p12
+*.tsbuildinfo

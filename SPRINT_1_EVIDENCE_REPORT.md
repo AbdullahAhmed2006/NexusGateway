@@ -2,7 +2,7 @@
 
 ## Current status
 
-Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira on 9 December 2026. The GitHub repository had no public deployment record or configured homepage. Vercel and Supabase requested sign-in. The workspace ran on Windows against loopback at port 3000 with Next.js 16.5.1, Node.js 24.14.0, local PostgreSQL via PGlite, and Ollama 0.40.6.
+Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira. On 11 December 2026 the `nexus-gateway` Vercel project was created and set to Next.js on Node.js 24. The marketplace requires account-owner approval to connect Supabase and Upstash. The workspace ran on Windows against loopback at port 3000 with Next.js 16.5.1, Node.js 24.14.0, local PostgreSQL via PGlite, and Ollama 0.40.6.
 
 A hosted-mode smoke check returned the sign-in page, enforced anonymous access boundaries, disabled the demo inbox, and returned `503` from `/api/ready` with live provider configuration absent. There is no verified production URL. Jira statuses track development and review and cannot establish a production release.
 
@@ -12,6 +12,8 @@ A hosted-mode smoke check returned the sign-in page, enforced anonymous access b
 - `NEXUS_VERIFY_MODEL=1 npm run verify:sprint1` passed 16 verification groups against the loopback production build. The suite used distinct synthetic accounts. The real Gemma 4 call returned a typed Python function and its route trace. Retrying the same request replayed the saved result without reserving another model call.
 - A separate PostgreSQL migration test exercised the restricted runtime role, profile provisioning, and tenant-scoped routing preferences. A direct document read outside the owner role was denied.
 - In Chrome the inspector stayed usable during a real code request. Closing and reopening it during generation preserved the result. The inspector changed to Saved and the trace named `gemma4:e4b`.
+- The revised router passed a synthetic HTTPS provider test. Two accounts exercised opt-in isolation, withdrawal during on-premises failure, minimal fallback payloads, one format repair, zero model calls when no provider qualified, and no extra calls on replay.
+- Vercel's source manifest was checked before upload. It excludes local environment files, demo account data, generated output and signing keys.
 
 ## Sprint 1 stories
 
@@ -72,10 +74,10 @@ The selected slice contains eight of the 15 stories and seven corresponding impl
 | SCRUM-71 IR-06 | Versioned registry with pinned model digest, installed-model check, retired profile and bounded output. | Model verification on the hosted service. |
 | SCRUM-75 IR-07 | Owner-checked plans reject unknown intents, excessive fan-out, out-of-order dependencies and more than eight tasks. Model calls reserve allowance before dispatch. | Hosted quota and policy verification. |
 | SCRUM-76 IR-04 | Trace reports the service, model, version, duration, blocked reason and dependencies. The trace itself carries no source prompt or credentials. | Hosted trace. |
-| SCRUM-77 IR-08 | Clarification before generation. One format repair for invalid structured output. Provider availability and consent constrain fallback. | Demonstrate live remote fallback and any future model-based planner's repair. |
-| SCRUM-78 IR-05 | Persist task results as separate typed code, document evidence, and notices, and assemble results in task order. | Hosted stream and result persistence. |
-| SCRUM-83 UI-03 | Collapsible inspector with current run status, verified document excerpts, suggested code, and owned document state. | Hosted browser walkthrough. |
-| SCRUM-85 DP-07 | On-premises default and explicit external endpoint authorization bound to the provider and digest. | Real external service approval and data-flow verification. |
+| SCRUM-77 IR-08 | Clarification before generation, one repair of a split prompt, one model format repair, and an eligible fallback after on-premises failure. | External fallback on the hosted services. |
+| SCRUM-78 IR-05 | Ordered, separately typed code, document evidence, export artifacts and notices. Tests reopened the conversation and recovered the original evidence and export. | Hosted stream and result persistence. |
+| SCRUM-83 UI-03 | Collapsible inspector with run status, saved excerpts and document references, suggested code, and document status. | Hosted browser walkthrough. |
+| SCRUM-85 DP-07 | On-premises default and explicit external authorization bound to the endpoint and model digest. The isolated test checked payload scope and revocation at dispatch. | External service approval and data-flow verification. |
 | SCRUM-86 UI-06 | Durable reservation and replay using the same request ID. An edited prompt opens a new run. Model allowances do not increment for replay. | Hosted disconnect, quota and retry verification. Wallet billing remains outside the slice. |
 
 Implementation tasks included SCRUM-26, SCRUM-29, SCRUM-30, SCRUM-31, SCRUM-32, SCRUM-33 and SCRUM-46. Benchmarked routing by free and Pro cost, held-out model accuracy, Redis Streams worker dispatch, and advanced fact memory remain outside this slice.

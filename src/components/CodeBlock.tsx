@@ -10,6 +10,7 @@ import "prismjs/components/prism-c";
 import "prismjs/components/prism-cpp";
 import "prismjs/components/prism-java";
 import "prismjs/components/prism-sql";
+import { downloadText } from "../lib/client";
 
 const aliases: Record<string, string> = { ts: "typescript", js: "javascript", py: "python", "c++": "cpp", html: "markup", xml: "markup" };
 const extensions: Record<string, string> = { typescript: "ts", javascript: "js", python: "py", cpp: "cpp", java: "java", sql: "sql", markup: "html", css: "css" };
@@ -49,12 +50,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
   }
 
   function downloadCode() {
-    const url = URL.createObjectURL(new Blob([code], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `nexus-example.${extensions[resolved] ?? "txt"}`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText(`nexus-example.${extensions[resolved] ?? "txt"}`, code);
   }
 
   return (

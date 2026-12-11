@@ -2,7 +2,7 @@ import { forOwner } from "./db";
 import type { Sql } from "./db";
 import { remoteProviderKey } from "./providers";
 
-export const modelCallsPerDay = 40;
+export { modelCallsPerDay } from "./routing";
 
 export async function readRoutingPreference(sql: Sql, ownerId: string) {
   const [preference] = await sql.query<{ allow_remote: boolean; updated_at: string; remote_key: string | null }>(

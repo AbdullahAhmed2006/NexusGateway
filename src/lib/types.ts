@@ -72,10 +72,11 @@ export type TraceStep = RouteTask & {
 export type TaskResult = { taskId: string; intent: Intent; summary: string } & (
   { kind: "code"; language: string; code: string }
   | { kind: "evidence"; source: { id: string; name: string; excerpt: string } }
+  | { kind: "artifact"; file: { name: string; text: string } }
   | { kind: "notice" }
 );
 
-export type RouteTrace = { version: string; manual: Intent | null; steps: TraceStep[] };
+export type RouteTrace = { version: string; manual: Intent | null; steps: TraceStep[]; repairedPlan?: boolean };
 export type Turn = {
   request_id: string;
   prompt: string;

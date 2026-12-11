@@ -3,8 +3,12 @@ import type { Intent, RouteTask, RouteTrace } from "../types";
 const intents: readonly Intent[] = ["code", "document", "search", "media"];
 export const isIntent = (input: unknown): input is Intent => intents.includes(input as Intent);
 
-export const registryVersion = "2.0.0";
+export const registryVersion = "2.1.0";
 export const maximumPromptLength = 12_000;
+export const modelCallsPerDay = 40;
+
+type PlannedStep = { task: RouteTask; input: string };
+const taskBoundary = /\s*(;|\n+|\band then\b|\bthen\b|\band\s+(?=(?:write|code|summarize|search|create|generate|draw|render|design|look up)\b))\s*/i;
 
 const classifyPatterns: Record<Intent, RegExp> = {
   code: /\b(code|component|javascript|typescript|python|html|css|java|sql|rust|program|script|function|debug|implement|c\+\+)/i,
@@ -22,20 +26,32 @@ function intentFor(prompt: string): Intent | null {
   return /c\+\+/i.test(prompt) ? "code" : intents.find((intent) => classifyPatterns[intent].test(prompt)) ?? null;
 }
 
-export function planPrompt(prompt: string, manual: Intent | null) {
-  if (manual) return [{ task: { id: "task-1", intent: manual, dependsOn: [] }, input: prompt }];
-  const parts = prompt.split(/\s*(;|\n+|\band then\b|\bthen\b|\band\s+(?=(?:write|code|summarize|search|create|generate|draw|render|design|look up)\b))\s*/i);
-  const plan: { task: RouteTask; input: string }[] = [];
+function classifyTasks(prompt: string, allowContinuation: boolean) {
+  const parts = prompt.split(taskBoundary);
+  const plan: PlannedStep[] = [];
   for (let index = 0; index < parts.length; index += 2) {
     const part = parts[index];
     if (!part.trim()) continue;
     const intent = intentFor(part);
-    if (!intent) return [];
     const previous = plan.at(-1);
-    const dependsOn = previous && /\bthen\b/i.test(parts[index - 1] ?? "") ? [previous.task.id] : [];
+    const separator = parts[index - 1] ?? "";
+    if (!intent) {
+      if (!allowContinuation || !previous || !/^(?:;|\n+)$/.test(separator)) return null;
+      previous.input += separator === ";" ? `; ${part}` : `\n${part}`;
+      continue;
+    }
+    const dependsOn = previous && /\bthen\b/i.test(separator) ? [previous.task.id] : [];
     plan.push({ task: { id: "task-" + (plan.length + 1), intent, dependsOn }, input: part });
   }
   return plan;
+}
+
+export function planPrompt(prompt: string, manual: Intent | null): { steps: PlannedStep[]; repaired: boolean } {
+  if (manual) return { steps: [{ task: { id: "task-1", intent: manual, dependsOn: [] }, input: prompt }], repaired: false };
+  const proposed = classifyTasks(prompt, false);
+  if (proposed) return { steps: proposed, repaired: false };
+  const repaired = classifyTasks(prompt, true);
+  return { steps: repaired ?? [], repaired: repaired !== null };
 }
 
 export function validatePlan(tasks: RouteTask[]) {

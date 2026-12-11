@@ -190,7 +190,18 @@ await test("DP-01 and DP-02 consent, document matching, withdrawal and isolation
   await patch("/api/documents", { id: document.id, action: "delete" }, b, 404);
   const query = 'Find "zirconium" in my document';
   const chunks = (events) => events.filter((event) => event.event === "delta").map((event) => event.data.text).join("");
-  assert.match(chunks(await run(query)), /Matched notes.txt/);
+  const requestId = randomUUID();
+  const response = await run(query, requestId);
+  assert.match(chunks(response), /Matched notes.txt/);
+  const [evidence, artifact] = response.find((frame) => frame.event === "results").data;
+  assert.equal(evidence.kind, "evidence");
+  assert.equal(artifact.kind, "artifact");
+  assert.equal(artifact.taskId, evidence.taskId);
+  assert.ok(artifact.file.text.includes(evidence.source.excerpt));
+  assert.ok(artifact.file.text.includes(document.id));
+  assert.deepEqual(await run(query, requestId), response);
+  const history = await call("/api/threads/" + threadId, { client: anotherDevice });
+  assert.deepEqual(history.turns.find((turn) => turn.request_id === requestId).results, [evidence, artifact]);
   await save("vectorization", false);
   assert.match(chunks(await run(query)), /Document matching is off/);
   assert.equal((await call("/api/documents", { client: a })).documents[0].indexed, false);
@@ -293,6 +304,11 @@ await test("IR-07 and IR-08 oversized plan rejection and clarification without m
   const result = await run("Do the thing please", randomUUID(), b);
   assert.equal(result[0].data.trace.steps.length, 0);
   assert.match(result.filter((frame) => frame.event === "delta").map((frame) => frame.data.text).join(""), /Which task/);
+  const strict = await run("Write Python code and then do the thing", randomUUID(), b);
+  assert.equal(strict[0].data.trace.steps.length, 0);
+  const repaired = await run('Find "milestone" in my document\nReturn an exact quote.', randomUUID(), b);
+  assert.equal(repaired[0].data.trace.repairedPlan, true);
+  assert.deepEqual(repaired[0].data.trace.steps.map((step) => step.intent), ["document"]);
   assert.equal((await call("/api/routing-preferences", { client: b })).callsReserved, limit);
 });
 
@@ -310,9 +326,11 @@ if (process.env.NEXUS_VERIFY_MODEL === "1") {
     assert.equal(code.language, "python");
     assert.match(code.code, /def square\(/);
     assert.equal(result.at(-1).event, "done");
-    assert.deepEqual(await run(prompt, requestId, b), result);
     const after = await call("/api/routing-preferences", { client: b });
-    assert.equal(after.callsReserved - before.callsReserved, 2);
+    const callsUsed = after.callsReserved - before.callsReserved;
+    assert.ok(callsUsed === 1 || callsUsed === 2);
+    assert.deepEqual(await run(prompt, requestId, b), result);
+    assert.equal((await call("/api/routing-preferences", { client: b })).callsReserved, after.callsReserved);
     const history = await call("/api/threads/" + threadId, { client: b });
     assert.deepEqual(history.turns.filter((turn) => turn.request_id === requestId).map((turn) => turn.results[0]), [code]);
   });
