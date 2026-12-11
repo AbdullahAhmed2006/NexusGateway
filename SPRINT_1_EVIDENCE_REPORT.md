@@ -6,6 +6,8 @@ Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira. Th
 
 On 12 December 2026 a protected Vercel deployment passed hosted password sign-in for two confirmed test accounts, protected conversation and document access, ordered SSE, and idempotent replay. It denied anonymous conversation access and disabled the demo inbox. `/api/ready` returned `503`. Custom mail delivery, Google and GitHub OAuth, and an HTTPS endpoint for the approved model remain pending. Public production is pending. [Protected Vercel deployment](https://vercel.com/abdullahaa1516-6820s-projects/nexus-gateway/ERutepuVyhZ6XoDaNjvGXndZcjdL)
 
+Supabase Auth now uses the verified Vercel domain `https://nexus-gateway-fyp-abdullah.vercel.app`, with the exact `/auth/callback` allowlist, a 12-character minimum password, email confirmation and a one-hour code expiry. The default Vercel domain is configured to redirect to the canonical domain. Supabase requires custom SMTP on this plan before it accepts the confirmation and recovery email templates.
+
 ## Current build evidence
 
 - `npm run build` passed compilation and TypeScript checks. The production dependency audit returned zero advisories.
@@ -20,6 +22,7 @@ On 12 December 2026 a protected Vercel deployment passed hosted password sign-in
 - The loopback Ollama relay refused anonymous requests, unsupported routes and oversized requests, then streamed valid code from the installed `gemma4:e4b` model.
 - Vercel's source manifest was checked before upload. It excludes local environment files, demo account data, generated output and signing keys.
 - The protected deployment served HTTPS and the expected browser protection headers. Eight initial client bundles were checked against ten configured credential types. No matching credential was found in those bundles.
+- WebKit 26.5 on Windows passed local sign-in, document upload, SSE, inspector, evidence download and persisted reload at 390 pixels. The Firefox runner timed out while creating a blank test page. Safari device coverage remains pending.
 
 ## Sprint 1 stories
 
@@ -42,7 +45,7 @@ On 12 December 2026 a protected Vercel deployment passed hosted password sign-in
 | DP-05 Content rights | SCRUM-66 | Rights notice, explicit upload acknowledgement, separate training consent. | External provider data-use agreements before authorization. |
 | SM-01 Persistent history | SCRUM-69 | Ordered history, reload on another authenticated session, recovery after Upstash eviction, and 3.29 ms P95 across 20 hosted cache reads. | Retention policy and public release. |
 | SM-06 Thread organization | SCRUM-67 | Create, rename, pin, search, and archive with ownership. | Hosted multi-device walkthrough. |
-| NFR-04 Browser compatibility | SCRUM-68 | Prior build passed Chrome and Edge at 360, 768 and 1440 pixels. | Firefox and Safari checks plus hosted browser matrix. |
+| NFR-04 Browser compatibility | SCRUM-68 | Chromium coverage in Chrome and Edge and the WebKit 26.5 mobile-width flow on Windows. | Firefox, Safari on an Apple device, and the hosted browser matrix. |
 | NFR-05 Approved integrations | SCRUM-70 | Pinned Gemma model, separated provider configuration and an opt-in fallback. Installed Ollama model reports Apache-2.0. | Service terms and licensed model inventory for the actual deployment. |
 
 ## Sprint 1 implementation tasks
