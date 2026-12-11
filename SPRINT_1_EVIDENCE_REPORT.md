@@ -2,9 +2,9 @@
 
 ## Current status
 
-Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira. On 11 December 2026 the `nexus-gateway` Vercel project was created and set to Next.js on Node.js 24. The marketplace requires account-owner approval to connect Supabase and Upstash. The workspace ran on Windows against loopback at port 3000 with Next.js 16.5.1, Node.js 24.14.0, local PostgreSQL via PGlite, and Ollama 0.40.6.
+Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira. The `nexus-gateway` Vercel project uses Next.js on Node.js 24 with Supabase PostgreSQL and Auth and an Upstash Redis instance in the Mumbai region. The five SQL migrations were applied. A scoped `nexus_runtime` connection negotiated TLS 1.3 and could query documents only after entering the owner-scoped role. The loopback workspace uses Next.js 16.5.1, Node.js 24.14.0, PGlite and Ollama 0.40.6.
 
-A hosted-mode smoke check returned the sign-in page, enforced anonymous access boundaries, disabled the demo inbox, and returned `503` from `/api/ready` with live provider configuration absent. There is no verified production URL. Jira statuses track development and review and cannot establish a production release.
+On 12 December 2026 a protected Vercel deployment passed hosted password sign-in for two confirmed test accounts, protected conversation access, ordered SSE, and idempotent replay. It denied anonymous conversation access and disabled the demo inbox. `/api/ready` returned `503`. Custom mail delivery, Google and GitHub OAuth, and an HTTPS endpoint for the approved model remain pending. There is no verified public production URL. [Protected Vercel deployment](https://vercel.com/abdullahaa1516-6820s-projects/nexus-gateway/2u65sTqRX4LpFRfeEssTjK85Bcs8)
 
 ## Current build evidence
 
@@ -13,6 +13,8 @@ A hosted-mode smoke check returned the sign-in page, enforced anonymous access b
 - A separate PostgreSQL migration test exercised the restricted runtime role, profile provisioning, and tenant-scoped routing preferences. A direct document read outside the owner role was denied.
 - In Chrome the inspector stayed usable during a real code request. Closing and reopening it during generation preserved the result. The inspector changed to Saved and the trace named `gemma4:e4b`.
 - The revised router passed a synthetic HTTPS provider test. Two accounts exercised opt-in isolation, withdrawal during on-premises failure, minimal fallback payloads, one format repair, zero model calls when no provider qualified, and no extra calls on replay.
+- Hosted history recovered from PostgreSQL and subsequently returned the same saved turn from Upstash. A targeted test evicted the synthetic conversation entry and checked recovery of the persisted turn. The authenticated history route reports the cache read in `Server-Timing` for the latency acceptance check.
+- The loopback Ollama relay refused anonymous requests, unsupported routes and oversized requests, then streamed valid code from the installed `gemma4:e4b` model.
 - Vercel's source manifest was checked before upload. It excludes local environment files, demo account data, generated output and signing keys.
 
 ## Sprint 1 stories
@@ -20,7 +22,7 @@ A hosted-mode smoke check returned the sign-in page, enforced anonymous access b
 | Story | Jira | Development evidence | Pending production evidence |
 | --- | --- | --- | --- |
 | AM-01 Email registration | SCRUM-52 | Email and minimum password validation, one-time verification, duplicate-safe profile creation. Hosted confirmation supports cross-device token links. | Supabase project and inbox delivery. |
-| AM-02 Secure sign-in | SCRUM-53 | Signed sessions, owner-scoped resources, revocation and negative checks. | Hosted end-to-end sign-in. |
+| AM-02 Secure sign-in | SCRUM-53 | Signed sessions, owner-scoped resources, revocation and negative checks. Two confirmed test accounts signed in on the protected deployment. | Sign-in on the public release. |
 | AM-03 Federated sign-in | SCRUM-55 | Google and GitHub PKCE initiation and fixed callback. | Provider credentials, successful and cancelled journeys, and live account linking. |
 | AM-04 Authenticator | SCRUM-54 | QR enrollment, authenticator-only challenge, bad-code and replay rejection. | Hosted enrollment and challenge. |
 | AM-05 Profile and avatar | SCRUM-58 | Unicode profile, file validation, private avatar and two-account check. | Hosted database and image flow. |
@@ -34,7 +36,7 @@ A hosted-mode smoke check returned the sign-in page, enforced anonymous access b
 | DP-02 Tenant isolation | SCRUM-62 | Owner checks and RLS for threads, preferences, documents, profiles, and avatars. Tested separate runtime role and owner role. | Hosted Redis and data-service isolation. Chroma, wallets, and external job stores remain outside this release candidate. |
 | DP-03 Encryption and secrets | SCRUM-65 | TLS configuration, restricted database role, signed cookies, encrypted factor secrets, and browser security headers. | Negotiated TLS, hosted at-rest controls and deployment secret scans. |
 | DP-05 Content rights | SCRUM-66 | Rights notice, explicit upload acknowledgement, separate training consent. | External provider data-use agreements before authorization. |
-| SM-01 Persistent history | SCRUM-69 | Ordered history, local cache miss and reload on another authenticated session. | Live Upstash cache loss and P95 target. |
+| SM-01 Persistent history | SCRUM-69 | Ordered history, reload on another authenticated session, hosted cache miss, Upstash hit and the saved turn recovered after eviction. | Hosted P95 target and public release. |
 | SM-06 Thread organization | SCRUM-67 | Create, rename, pin, search, and archive with ownership. | Hosted multi-device walkthrough. |
 | NFR-04 Browser compatibility | SCRUM-68 | Prior build passed Chrome and Edge at 360, 768 and 1440 pixels. | Firefox and Safari checks plus hosted browser matrix. |
 | NFR-05 Approved integrations | SCRUM-70 | Pinned Gemma model, separated provider configuration and an opt-in fallback. Installed Ollama model reports Apache-2.0. | Service terms and licensed model inventory for the actual deployment. |
@@ -56,9 +58,9 @@ A hosted-mode smoke check returned the sign-in page, enforced anonymous access b
 | SCRUM-18 | Recovery codes | Protected one-time codes and forced re-enrollment checked locally. |
 | SCRUM-19 | Consent interface | Settings and purpose controls present. |
 | SCRUM-20 | Consent enforcement | Versioned writes and withdrawal block verified locally. |
-| SCRUM-21 | Owner isolation | Two-account checks and restricted PostgreSQL role tested. Hosted data services pending. |
-| SCRUM-22 | TLS and secret protection | Server-only configuration and HTTPS enforcement present. Hosted service evidence pending. |
-| SCRUM-34 | History and Redis recovery | Database fallback verified locally. Hosted Redis and latency target pending. |
+| SCRUM-21 | Owner isolation | Two-account checks, restricted hosted PostgreSQL role and hosted conversation denial tested. |
+| SCRUM-22 | TLS and secret protection | Server-only configuration, HTTPS enforcement and managed PostgreSQL TLS 1.3 tested. Live service checks remain. |
+| SCRUM-34 | History and Redis recovery | Hosted cache hit, targeted eviction and recovery from the durable conversation verified. |
 | SCRUM-39 | Thread organization | Local durable create, rename, pin, search, archive and reload. |
 | SCRUM-44 | Ordered SSE workspace | Local ordered events and interrupted response recovery. Hosted proxy behavior pending. |
 | SCRUM-45 | Code display and raw copy | Typed code plus existing highlighter and raw-code export. |

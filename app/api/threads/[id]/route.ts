@@ -13,21 +13,26 @@ export function GET(_request: Request, { params }: Context) {
     const { owner_id: ownerId } = await requireSession();
     const { id } = await params;
     if (!uuid(id)) throw new HttpError(404, "This conversation was not found.");
-    return privateJson(await forOwner(ownerId, async (sql) => {
+    const { cacheMs, ...data } = await forOwner(ownerId, async (sql) => {
       const [thread] = await sql.query<ThreadRevision>(`
         SELECT id, title, pinned, archived, updated_at, revision FROM nexus.threads
         WHERE owner_id = $1 AND id = $2 AND NOT archived FOR SHARE
       `, [ownerId, id]);
       if (!thread) throw new HttpError(404, "This conversation was not found.");
+      const cacheStart = performance.now();
       const cached = await readHistory(ownerId, thread.id, thread.revision);
-      if (cached) return { thread, turns: cached, source: "cache" };
+      const cacheMs = performance.now() - cacheStart;
+      if (cached) return { thread, turns: cached, source: "cache", cacheMs };
       const turns = await sql.query<Turn>(`
         SELECT request_id, prompt, answer, trace, results, created_at FROM nexus.turns
         WHERE owner_id = $1 AND thread_id = $2 ORDER BY seq ASC
       `, [ownerId, thread.id]);
       await writeHistory(ownerId, thread.id, thread.revision, turns);
-      return { thread, turns, source: "postgres" };
-    }));
+      return { thread, turns, source: "postgres", cacheMs };
+    });
+    return privateJson(data, {
+      headers: { "Server-Timing": `history-cache;dur=${cacheMs.toFixed(2)}` },
+    });
   });
 }
 
