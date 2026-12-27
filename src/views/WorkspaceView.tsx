@@ -86,10 +86,10 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
 
   useEffect(() => { setRenaming(false); setConfirmArchive(false); }, [thread?.id]);
 
-  async function viewSource(key: string, documentId: string, excerpt: string) {
+  async function viewSource(key: string, documentId: string, excerpt: string, chunkId?: string) {
     try {
       const { preview } = await api<{ preview: CitationPreview }>(
-        `/api/documents/${documentId}/preview?q=${encodeURIComponent(excerpt.slice(0, 120))}`,
+        `/api/documents/${documentId}/preview?${chunkId ? `chunk=${encodeURIComponent(chunkId)}` : `q=${encodeURIComponent(excerpt.slice(0, 120))}`}`,
       );
       setPreviews((current) => ({ ...current, [key]: preview }));
     } catch (cause) {
@@ -170,10 +170,11 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                       <cite className="block break-words font-medium not-italic text-indigo-200">{result.source.name}</cite>
                       {result.source.location && <p className="text-xs text-zinc-400">
                         {result.source.location.section ? `Section: ${result.source.location.section} · ` : ""}Line {result.source.location.line}
+                        {result.source.chunkId ? <span className="block break-all">Chunk {result.source.chunkId}</span> : null}
                       </p>}
                       <p className="whitespace-pre-wrap break-words text-zinc-300">{result.source.excerpt}</p>
                       <button type="button" className={secondaryButton}
-                        onClick={() => void viewSource(`${turn.request_id}-${result.taskId}`, result.source.id, result.source.excerpt)}>
+                        onClick={() => void viewSource(`${turn.request_id}-${result.taskId}`, result.source.id, result.source.excerpt, result.source.chunkId)}>
                         View source
                       </button>
                       {previews[`${turn.request_id}-${result.taskId}`] === "unavailable" &&

@@ -1,5 +1,6 @@
 import { consentPurposes, currentConsents, lockOwner, policyVersion } from "@/src/lib/server/consent";
 import { forOwner } from "@/src/lib/server/db";
+import { deleteDocumentChunks, hasDocumentChunks } from "@/src/lib/server/document-index";
 import { body, handle, HttpError, privateJson, sameOrigin } from "@/src/lib/server/http";
 import { requireSession } from "@/src/lib/server/session";
 import type { ConsentEvent, ConsentPurpose } from "@/src/lib/types";
@@ -39,6 +40,7 @@ export function POST(request: Request) {
       `, [ownerId, purpose, input.accepted, policyVersion]);
       if (purpose === "vectorization" && !input.accepted) {
         await sql.query("UPDATE nexus.documents SET search_index = NULL WHERE owner_id = $1", [ownerId]);
+        if (await hasDocumentChunks(sql)) await deleteDocumentChunks(sql, ownerId);
       }
       return next;
     });

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { currentConsents, lockOwner } from "@/src/lib/server/consent";
 import { forOwner } from "@/src/lib/server/db";
+import { deleteDocumentChunks, hasDocumentChunks, replaceDocumentChunks } from "@/src/lib/server/document-index";
 import { hasDocumentLifecycle, verifiedCleanupReport } from "@/src/lib/server/documents";
 import { body, handle, HttpError, privateJson, sameOrigin, uuid } from "@/src/lib/server/http";
 import { requireSession } from "@/src/lib/server/session";
@@ -9,17 +10,26 @@ import type { DocumentRecord } from "@/src/lib/types";
 export const dynamic = "force-dynamic";
 const maximum = 256 * 1024;
 
-const recordColumns = (lifecycle: boolean) => lifecycle
-  ? "id, name, search_index IS NOT NULL AS indexed, created_at, state, cleanup_report"
-  : "id, name, search_index IS NOT NULL AS indexed, created_at, 'active' AS state, NULL AS cleanup_report";
+const recordColumns = (lifecycle: boolean, chunks = false) => {
+  const indexed = chunks
+    ? "(search_index IS NOT NULL OR EXISTS (SELECT 1 FROM nexus.document_chunks c WHERE c.owner_id = documents.owner_id AND c.document_id = documents.id)) AS indexed"
+    : "search_index IS NOT NULL AS indexed";
+  const chunkCount = chunks
+    ? ", (SELECT count(*)::int FROM nexus.document_chunks c WHERE c.owner_id = documents.owner_id AND c.document_id = documents.id) AS chunk_count"
+    : ", 0 AS chunk_count";
+  return lifecycle
+    ? `id, name, ${indexed}${chunkCount}, created_at, state, cleanup_report`
+    : `id, name, ${indexed}${chunkCount}, created_at, 'active' AS state, NULL AS cleanup_report`;
+};
 
 export function GET() {
   return handle(async () => {
     const { owner_id: ownerId } = await requireSession();
     const documents = await forOwner(ownerId, async (sql) => {
       const lifecycle = await hasDocumentLifecycle(sql);
+      const chunks = await hasDocumentChunks(sql);
       return sql.query<DocumentRecord>(`
-        SELECT ${recordColumns(lifecycle)}
+        SELECT ${recordColumns(lifecycle, chunks)}
         FROM nexus.documents WHERE owner_id = $1 ORDER BY created_at DESC
       `, [ownerId]);
     });
@@ -52,11 +62,20 @@ export function POST(request: Request) {
       const consent = await currentConsents(sql, ownerId);
       if (!consent.ingestion?.accepted) throw new HttpError(403, "Enable document ingestion in Privacy before uploading.");
       const lifecycle = await hasDocumentLifecycle(sql);
+      const chunks = await hasDocumentChunks(sql);
+      const documentId = randomUUID();
+      const indexing = consent.vectorization?.accepted === true;
       const [row] = await sql.query<DocumentRecord>(`
         INSERT INTO nexus.documents (id, owner_id, name, content, search_index)
         VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN to_tsvector('simple', $4) END)
-        RETURNING ${recordColumns(lifecycle)}
-      `, [randomUUID(), ownerId, file.name.slice(0, 200), content, consent.vectorization?.accepted === true]);
+        RETURNING ${recordColumns(lifecycle, chunks)}
+      `, [documentId, ownerId, file.name.slice(0, 200), content, indexing]);
+      // VR-02: chunk index is built only with indexing consent; without the
+      // migration the tsvector above remains the hosted fallback.
+      if (indexing && chunks) {
+        row.chunk_count = await replaceDocumentChunks(sql, ownerId, documentId, content);
+        row.indexed = true;
+      }
       return row;
     });
     return privateJson({ document }, { status: 201 });
@@ -76,10 +95,13 @@ export function PATCH(request: Request) {
         const consent = await currentConsents(sql, ownerId);
         if (!consent.vectorization?.accepted) throw new HttpError(403, "Enable document indexing in Privacy first.");
         const lifecycle = await hasDocumentLifecycle(sql);
-        return sql.query(`
+        const chunks = await hasDocumentChunks(sql);
+        const rows = await sql.query<{ id: string; content: string }>(`
           UPDATE nexus.documents SET search_index = to_tsvector('simple', content)
-          WHERE owner_id = $1 AND id = $2 ${lifecycle ? "AND state = 'active'" : ""} RETURNING id
+          WHERE owner_id = $1 AND id = $2 ${lifecycle ? "AND state = 'active'" : ""} RETURNING id, content
         `, [ownerId, id]);
+        if (rows.length && chunks) await replaceDocumentChunks(sql, ownerId, id, rows[0].content);
+        return rows;
       });
       if (!changed.length) throw new HttpError(404, "This document was not found.");
       return privateJson({ updated: true });
@@ -101,6 +123,9 @@ export function PATCH(request: Request) {
         WHERE owner_id = $1 AND id = $2
         RETURNING state, cleanup_attempts, cleanup_report
       `, [ownerId, id]);
+      // VR-05/VR-02: chunks leave the index in the same transaction that
+      // flags removal, so no excerpt can be retrieved while deleting.
+      if (row && await hasDocumentChunks(sql)) await deleteDocumentChunks(sql, ownerId, id);
       return row ?? false;
     });
 
@@ -122,6 +147,7 @@ export function PATCH(request: Request) {
     const cleanup = verifiedCleanupReport(marked.cleanup_attempts);
     const [cleaned] = await forOwner(ownerId, async (sql) => {
       await lockOwner(sql, ownerId);
+      if (await hasDocumentChunks(sql)) await deleteDocumentChunks(sql, ownerId, id);
       return sql.query<{ state: string }>(`
         UPDATE nexus.documents
         SET content = '', search_index = NULL, state = 'deleted', cleanup_report = $3::jsonb

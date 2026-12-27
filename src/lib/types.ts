@@ -71,9 +71,33 @@ export type TraceStep = RouteTask & {
 
 export type CitationLocation = { section: string | null; line: number; characterOffset: number };
 
+/** VR-02 chunk: stable ID plus section/line provenance for VR-03/VR-07. */
+export type DocumentChunk = {
+  chunkId: string;
+  documentId: string;
+  ordinal: number;
+  section: string | null;
+  startLine: number;
+  endLine: number;
+  startOffset: number;
+  endOffset: number;
+  wordCount: number;
+  content: string;
+};
+
+/** Grounded retrieval result: excerpt text always carries its chunk ID. */
+export type GroundedExcerpt = {
+  id: string;
+  name: string;
+  chunkId: string;
+  score: number;
+  excerpt: string;
+  location: CitationLocation;
+};
+
 export type TaskResult = { taskId: string; intent: Intent; summary: string } & (
   { kind: "code"; language: string; code: string }
-  | { kind: "evidence"; source: { id: string; name: string; excerpt: string; location?: CitationLocation } }
+  | { kind: "evidence"; source: { id: string; name: string; excerpt: string; location?: CitationLocation; chunkId?: string; score?: number }; sources?: GroundedExcerpt[] }
   | { kind: "artifact"; file: { name: string; text: string } }
   | { kind: "notice" }
 );
@@ -109,6 +133,7 @@ export type DocumentRecord = {
   id: string;
   name: string;
   indexed: boolean;
+  chunk_count?: number;
   created_at: string;
   state: DocumentState;
   cleanup_report: DocumentCleanupReport | null;
@@ -118,6 +143,7 @@ export type CitationPreview = {
   title: string;
   excerpt: string;
   location: CitationLocation;
+  chunkId?: string;
   state: DocumentState;
   created_at: string;
 };
