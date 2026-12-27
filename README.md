@@ -26,7 +26,13 @@ With the local server running, use `npm run verify:sprint1` to exercise authenti
 5. Run the approved model on an always-on machine. Set a separate `NEXUS_OLLAMA_TOKEN` using a 32-byte random base64url value and launch `node scripts/serve-ollama.mjs` on that machine. The relay listens on `127.0.0.1:11435` and accepts authenticated model inventory and chat requests. Point a TLS gateway at this relay. Set `NEXUS_OLLAMA_URL` to its HTTPS URL and `NEXUS_OLLAMA_TOKEN` to the matching secret in the hosting dashboard. Use the remote variables only for an explicitly approved external fallback. Each account starts in on-premises mode. Consent applies to the configured endpoint and model digest.
 6. Import this repository into the authorized Vercel project or use a Node.js 24 deployment with `npm ci`, `npm run build`, and `npm start`. Set environment variables before deploying. Run `npm run verify:hosted -- https://YOUR-APP-HOST`. Then exercise verification and reset email delivery, Google and GitHub sign-in and cancellation, MFA, two-account isolation, real coding and document results, and Redis fallback on that deployed revision.
 
-For cross-device email verification, use this link in Supabase's **Confirm signup** template:
+Email verification supports a typed 6-digit code and a confirmation link. In Supabase's **Confirm signup** template, include the code token so users can type it on the verification screen:
+
+```html
+<p>Your Nexus Gateway verification code is <strong>{{ .Token }}</strong></p>
+```
+
+For cross-device email verification, also keep this link in the same template as a fallback:
 
 ```html
 <a href="{{ .SiteURL }}/auth/confirm#purpose=verify&amp;token={{ .TokenHash }}">Verify your email</a>

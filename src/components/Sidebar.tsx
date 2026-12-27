@@ -81,7 +81,7 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
           </ul>
         </div>
         <div className="shrink-0 border-t border-white/[0.07]">
-          {account.mode === "local" && <details className="px-3 py-2">
+          {account.mode === "local" && process.env.NEXT_PUBLIC_NEXUS_SHOW_PROTOTYPES === "1" && <details className="px-3 py-2">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-white/[0.05]">
               <LayoutGrid size={14} /> Prototype views <ChevronDown size={14} className="ml-auto" />
             </summary>

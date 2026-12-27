@@ -9,6 +9,7 @@ const password = randomBytes(18).toString("base64url");
 const nextPassword = randomBytes(18).toString("base64url");
 const email = "verification-" + randomUUID() + "@example.test";
 const secondEmail = "verification-" + randomUUID() + "@example.test";
+const otpEmail = "verification-" + randomUUID() + "@example.test";
 const a = { cookie: "" };
 const b = { cookie: "" };
 const anotherDevice = { cookie: "" };
@@ -53,7 +54,7 @@ const linkData = (message) => Object.fromEntries(new URLSearchParams(new URL(mes
 
 async function signUp(address) {
   await post("/api/auth/signup", { email: address, password, full_name: "Nexus Tester" }, guest, 202);
-  return linkData((await inbox(address))[0]);
+  return linkData((await inbox(address)).find((message) => message.action_url));
 }
 
 function upload(name, contents, type) {
@@ -73,11 +74,24 @@ await test("AM-01 email and password validation", async () => {
 await test("AM-01 verification, duplicate registration and one-time link", async () => {
   const link = await signUp(email);
   await post("/api/auth/signup", { email, password: nextPassword }, guest, 202);
-  assert.equal((await inbox(email)).length, 1);
+  assert.equal((await inbox(email)).length, 2);
   await login(email, password, a, 403);
   assert.equal((await post("/api/auth/verify", link)).result, "verified");
   await post("/api/auth/verify", link, guest, 400);
   await post("/api/auth/verify", await signUp(secondEmail));
+});
+
+await test("AM-01 typed 6-digit email OTP code (SCRUM-9)", async () => {
+  await post("/api/auth/signup", { email: otpEmail, password, full_name: "Nexus Tester" }, guest, 202);
+  const codeMail = (await inbox(otpEmail)).find((message) => message.subject.includes("verification code is"));
+  assert.ok(codeMail, "OTP code mail present in demo inbox");
+  const code = codeMail.subject.match(/\b(\d{6})\b/)[1];
+  const wrong = code === "000000" ? "000001" : "000000";
+  await post("/api/auth/verify", { email: otpEmail, code: wrong }, guest, 400);
+  await post("/api/auth/verify", { email: otpEmail, code: "12345" }, guest, 400);
+  assert.equal((await post("/api/auth/verify", { email: otpEmail, code })).result, "verified");
+  await post("/api/auth/verify", { email: otpEmail, code }, guest, 400);
+  assert.equal((await login(otpEmail, password, { cookie: "" })).level, "full");
 });
 
 await test("AM-02 protected session and secure login", async () => {

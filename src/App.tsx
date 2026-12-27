@@ -69,12 +69,17 @@ function WorkspaceShell({ account, refresh, clear }: {
     }
   }
 
+  // Prototype sample-data views stay unreachable unless explicitly enabled
+  // for a labelled demo (NEXT_PUBLIC_NEXUS_SHOW_PROTOTYPES=1); production and
+  // evaluation builds never expose them as if they were real features.
+  const showPrototypes = process.env.NEXT_PUBLIC_NEXUS_SHOW_PROTOTYPES === "1";
   const prototype = ["analytics", "gallery", "context-migration"].includes(view);
-  const title = view === "workspace" ? workspace.thread?.title ?? titles.workspace : titles[view];
+  const effectiveView: View = prototype && !showPrototypes ? "workspace" : view;
+  const title = effectiveView === "workspace" ? workspace.thread?.title ?? titles.workspace : titles[effectiveView];
 
   return (
     <div className="relative flex h-dvh min-h-0 overflow-hidden bg-canvas text-zinc-100 antialiased">
-      <Sidebar account={account} threads={workspace.threads} query={workspace.query} onSearch={workspace.setQuery} currentView={view}
+      <Sidebar account={account} threads={workspace.threads} query={workspace.query} onSearch={workspace.setQuery} currentView={effectiveView}
         activeThread={workspace.thread?.id} open={sidebarOpen} disabled={workspace.busy}
         onClose={() => setSidebarOpen(false)} onNavigate={navigate} onNew={() => openThread(null)}
         onThread={openThread} onSignOut={() => void signOut()} />
@@ -89,21 +94,21 @@ function WorkspaceShell({ account, refresh, clear }: {
           </div>
         </header>
         {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}
-        {prototype && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
+        {prototype && showPrototypes && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
 
-        {view === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
+        {effectiveView === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
           loading={workspace.loading} busy={workspace.busy} error={workspace.error}
           failed={workspace.failed} onlineMode={account.mode} onSend={workspace.send} onCancel={workspace.cancel}
           onRetry={workspace.retry} onThreadUpdate={workspace.update} />}
-        {view === "knowledge-base" && <KnowledgeBaseView onNavigate={navigate} />}
-        {view === "privacy" && <PrivacyView onNavigate={navigate} />}
-        {view === "account" && <AccountView account={account} onSessionChange={refresh} onSignedOut={clear} />}
-        {view === "help" && <HelpView />}
-        {view === "models" && <ModelsView />}
-        {view === "analytics" && <AnalyticsView used={142} runs={0} plan={plan} onPlanChange={setPlan} range={range} onRangeChange={setRange} />}
-        {view === "gallery" && <GalleryView artifacts={INITIAL_ARTIFACTS} filter={galleryFilter} onFilterChange={setGalleryFilter}
+        {effectiveView === "knowledge-base" && <KnowledgeBaseView onNavigate={navigate} />}
+        {effectiveView === "privacy" && <PrivacyView onNavigate={navigate} />}
+        {effectiveView === "account" && <AccountView account={account} onSessionChange={refresh} onSignedOut={clear} />}
+        {effectiveView === "help" && <HelpView />}
+        {effectiveView === "models" && <ModelsView />}
+        {effectiveView === "analytics" && <AnalyticsView used={142} runs={0} plan={plan} onPlanChange={setPlan} range={range} onRangeChange={setRange} />}
+        {effectiveView === "gallery" && <GalleryView artifacts={INITIAL_ARTIFACTS} filter={galleryFilter} onFilterChange={setGalleryFilter}
           query={galleryQuery} onQueryChange={setGalleryQuery} downloads={{}} onDownload={() => navigate("workspace")} onNavigate={navigate} />}
-        {view === "context-migration" && <ContextMigrationView onNavigate={navigate} />}
+        {effectiveView === "context-migration" && <ContextMigrationView onNavigate={navigate} />}
       </div>
     </div>
   );
