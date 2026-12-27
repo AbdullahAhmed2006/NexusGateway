@@ -214,6 +214,14 @@ await test("DP-01 and DP-02 consent, document matching, withdrawal and isolation
   assert.ok(artifact.file.text.includes(evidence.source.excerpt));
   assert.ok(artifact.file.text.includes(document.id));
   assert.deepEqual(await run(query, requestId), response);
+  assert.equal(evidence.source.location.line, 1);
+  const previewPath = "/api/documents/" + document.id + "/preview?q=zirconium";
+  const { preview } = await call(previewPath, { client: a });
+  assert.equal(preview.title, "notes.txt");
+  assert.match(preview.excerpt, /zirconium/);
+  assert.equal(preview.state, "active");
+  await call(previewPath, { client: b, status: 404 });
+  await call(previewPath, { status: 401 });
   const history = await call("/api/threads/" + threadId, { client: anotherDevice });
   assert.deepEqual(history.turns.find((turn) => turn.request_id === requestId).results, [evidence, artifact]);
   await save("vectorization", false);
@@ -222,6 +230,34 @@ await test("DP-01 and DP-02 consent, document matching, withdrawal and isolation
   assert.equal((await call("/api/consents", { client: a })).history.length, 3);
   await save("ingestion", false);
   await post("/api/documents", draft(), a, 403);
+});
+
+await test("VR-05 and VR-07 document removal lifecycle and unavailable preview", async () => {
+  const choices = await call("/api/consents", { client: b });
+  const save = (purpose, accepted) => post("/api/consents", { purpose, accepted, version: choices.version }, b);
+  await save("ingestion", true);
+  await save("vectorization", true);
+  const { document } = await post("/api/documents",
+    upload("removal.md", "# Removal\n\n## State\nThe removable term is quartz.", "text/markdown"), b, 201);
+  assert.equal(document.state, "active");
+  const previewPath = "/api/documents/" + document.id + "/preview?q=quartz";
+  const { preview } = await call(previewPath, { client: b });
+  assert.equal(preview.location.section, "State");
+  await call(previewPath, { client: a, status: 404 });
+  const removed = await patch("/api/documents", { id: document.id, action: "delete" }, b);
+  assert.equal(removed.state, "deleted");
+  assert.equal(removed.cleanup.contentRemoved, true);
+  assert.equal(removed.cleanup.indexRemoved, true);
+  const listed = (await call("/api/documents", { client: b })).documents.find((item) => item.id === document.id);
+  assert.equal(listed.state, "deleted");
+  assert.equal(listed.indexed, false);
+  assert.equal(listed.cleanup_report.attempts, 1);
+  await call(previewPath, { client: b, status: 410 });
+  await call(previewPath, { client: a, status: 404 });
+  await patch("/api/documents", { id: document.id, action: "index" }, b, 404);
+  const again = await patch("/api/documents", { id: document.id, action: "delete" }, b);
+  assert.equal(again.state, "deleted");
+  assert.equal(again.cleanup.attempts, 1);
 });
 
 await test("AM-07 owner session inventory and per-device revocation", async () => {
