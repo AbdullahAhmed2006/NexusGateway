@@ -50,7 +50,7 @@ export function WorkspaceInspector({ turns, latest, busy, onClose }: { turns: Tu
             <h3 className="text-xs font-semibold text-zinc-200">Your documents</h3>
             {!documents.length && <p className="mt-1 text-xs text-zinc-400">No documents uploaded.</p>}
             <ul className="mt-1 space-y-1.5">
-              {documents.map((item) => <li key={item.id} className="break-words text-xs text-zinc-300">{item.name} · {item.indexed ? "Indexed" : "Stored"} · {dateLabel(item.created_at)}</li>)}
+              {documents.map((item) => <li key={item.id} className="break-words text-xs text-zinc-300">{item.name} · {item.state === "deleted" ? "Removed" : item.state === "deleting" ? "Removing" : item.indexed ? "Indexed" : "Stored"} · {dateLabel(item.created_at)}</li>)}
             </ul>
           </section>
         </div>

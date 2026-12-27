@@ -30,3 +30,17 @@ button, a, input, select, textarea {
 .nexus-code .syntax-function, .nexus-code .syntax-class-name, .nexus-code .syntax-property { color: #93c5fd; }
 .nexus-code .syntax-comment { color: #a1a1aa; }
 .nexus-code .syntax-punctuation, .nexus-code .syntax-operator { color: #d4d4d8; }
+
+/* Visible keyboard focus everywhere, including controls that do not use the
+   shared button/field classes. */
+:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

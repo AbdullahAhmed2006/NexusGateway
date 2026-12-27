@@ -6,8 +6,8 @@ import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, MessageSquare
 import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
 import { WorkspaceInspector } from "../components/WorkspaceInspector";
-import { downloadText } from "../lib/client";
-import type { Intent, RouteTrace, Thread, Turn } from "../lib/types";
+import { api, downloadText, errorMessage } from "../lib/client";
+import type { CitationPreview, Intent, RouteTrace, Thread, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
 type Props = {
@@ -74,6 +74,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   const [title, setTitle] = useState("");
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [inspector, setInspector] = useState(false);
+  const [previews, setPreviews] = useState<Record<string, CitationPreview | "unavailable">>({});
   const scroll = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const visible = partial && !turns.some((turn) => turn.request_id === partial.request_id) ? [...turns, partial] : turns;
@@ -84,6 +85,18 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   }, [turns.length, partial?.answer]);
 
   useEffect(() => { setRenaming(false); setConfirmArchive(false); }, [thread?.id]);
+
+  async function viewSource(key: string, documentId: string, excerpt: string) {
+    try {
+      const { preview } = await api<{ preview: CitationPreview }>(
+        `/api/documents/${documentId}/preview?q=${encodeURIComponent(excerpt.slice(0, 120))}`,
+      );
+      setPreviews((current) => ({ ...current, [key]: preview }));
+    } catch (cause) {
+      setPreviews((current) => ({ ...current, [key]: "unavailable" }));
+      void errorMessage(cause);
+    }
+  }
 
   function send(event?: FormEvent) {
     event?.preventDefault();
@@ -125,7 +138,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
       {inspector && <WorkspaceInspector turns={turns} latest={visible.at(-1)} busy={busy} onClose={() => setInspector(false)} />}
       <div className="min-h-0 flex-1 overflow-y-auto" ref={scroll}>
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-5 sm:px-7 sm:py-8">
-          {loading && <p role="status" className="text-sm text-zinc-400">Loading conversation…</p>}
+          {loading && <p role="status" aria-live="polite" className="text-sm text-zinc-400">Loading conversation…</p>}
           {!visible.length && !busy && !loading && (
             <section className="my-auto py-8 text-center sm:py-16">
               <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl border border-indigo-300/20 bg-indigo-500/15 text-indigo-200"><Sparkles size={23} /></div>
@@ -155,7 +168,26 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                     {result.kind === "code" && <CodeBlock code={result.code} language={result.language} />}
                     {result.kind === "evidence" && <blockquote className="space-y-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm">
                       <cite className="block break-words font-medium not-italic text-indigo-200">{result.source.name}</cite>
+                      {result.source.location && <p className="text-xs text-zinc-400">
+                        {result.source.location.section ? `Section: ${result.source.location.section} · ` : ""}Line {result.source.location.line}
+                      </p>}
                       <p className="whitespace-pre-wrap break-words text-zinc-300">{result.source.excerpt}</p>
+                      <button type="button" className={secondaryButton}
+                        onClick={() => void viewSource(`${turn.request_id}-${result.taskId}`, result.source.id, result.source.excerpt)}>
+                        View source
+                      </button>
+                      {previews[`${turn.request_id}-${result.taskId}`] === "unavailable" &&
+                        <p role="status" className="text-xs text-amber-200">This source is unavailable. It may have been removed.</p>}
+                      {typeof previews[`${turn.request_id}-${result.taskId}`] === "object" && (() => {
+                        const preview = previews[`${turn.request_id}-${result.taskId}`] as CitationPreview;
+                        return <div className="rounded-md border border-indigo-300/20 bg-canvas/60 p-3">
+                          <p className="break-words font-medium text-indigo-100">{preview.title}</p>
+                          <p className="mt-1 text-xs text-zinc-400">
+                            {preview.location.section ? `Section: ${preview.location.section} · ` : ""}Line {preview.location.line} · Character {preview.location.characterOffset}
+                          </p>
+                          <p className="mt-2 whitespace-pre-wrap break-words text-zinc-300">{preview.excerpt}</p>
+                        </div>;
+                      })()}
                     </blockquote>}
                   </section>
                 )) : showAnswer(turn.answer)}
@@ -165,7 +197,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                 </div>
               </div>
             </article>)}
-            {busy && <p role="status" className="text-sm text-indigo-200">Receiving response…</p>}
+            {busy && <p role="status" aria-live="polite" className="text-sm text-indigo-200">Receiving response…</p>}
           </div>
         </div>
       </div>

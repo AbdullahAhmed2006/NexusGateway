@@ -51,10 +51,12 @@ export function KnowledgeBaseView({ onNavigate }: { onNavigate: (view: View) => 
     setError("");
     setMessage("");
     try {
-      await api("/api/documents", json("PATCH", { id, action }));
+      const result = await api<{ state?: string }>("/api/documents", json("PATCH", { id, action }));
       setConfirmDelete(null);
       await load();
-      setMessage(action === "delete" ? "Document removed." : "Document indexed.");
+      setMessage(action === "delete"
+        ? result.state === "deleted" ? "Document removed and cleanup verified." : "Document removal is in progress."
+        : "Document indexed.");
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -92,14 +94,22 @@ export function KnowledgeBaseView({ onNavigate }: { onNavigate: (view: View) => 
               <li key={document.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-surface p-4">
                 <div className="min-w-0">
                   <p className="flex min-w-0 items-center gap-2 text-sm"><FileText size={17} className="shrink-0 text-indigo-300" /><span className="break-all">{document.name}</span></p>
-                  <p className="mt-1 text-xs text-zinc-400">{document.indexed ? "Indexed" : "Stored only"} · {dateLabel(document.created_at)}</p>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    {document.state === "deleted" ? "Removed · cleanup verified"
+                      : document.state === "deleting" ? "Removing · excluded from search"
+                      : document.indexed ? "Indexed" : "Stored only"} · {dateLabel(document.created_at)}
+                  </p>
+                  {document.state === "deleted" && document.cleanup_report && <p className="mt-1 text-xs text-zinc-500">
+                    Content and index removed · {document.cleanup_report.attempts} cleanup {document.cleanup_report.attempts === 1 ? "attempt" : "attempts"}
+                  </p>}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {!document.indexed && <button className={secondaryButton} disabled={busy} onClick={() => void changeDocument(document.id, "index")}>Index</button>}
-                  {confirmDelete === document.id ? <>
+                  {document.state === "active" && !document.indexed && <button className={secondaryButton} disabled={busy} onClick={() => void changeDocument(document.id, "index")}>Index</button>}
+                  {document.state === "deleting" && <button className={secondaryButton} disabled={busy} onClick={() => void changeDocument(document.id, "delete")}>Retry cleanup</button>}
+                  {document.state === "active" && (confirmDelete === document.id ? <>
                     <button className={solidButton} disabled={busy} onClick={() => void changeDocument(document.id, "delete")}>Confirm removal</button>
                     <button className={secondaryButton} onClick={() => setConfirmDelete(null)}>Cancel</button>
-                  </> : <button className={secondaryButton} disabled={busy} onClick={() => setConfirmDelete(document.id)}>Remove</button>}
+                  </> : <button className={secondaryButton} disabled={busy} onClick={() => setConfirmDelete(document.id)}>Remove</button>)}
                 </div>
               </li>
             ))}

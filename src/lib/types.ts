@@ -69,9 +69,11 @@ export type TraceStep = RouteTask & {
   detail: string;
 };
 
+export type CitationLocation = { section: string | null; line: number; characterOffset: number };
+
 export type TaskResult = { taskId: string; intent: Intent; summary: string } & (
   { kind: "code"; language: string; code: string }
-  | { kind: "evidence"; source: { id: string; name: string; excerpt: string } }
+  | { kind: "evidence"; source: { id: string; name: string; excerpt: string; location?: CitationLocation } }
   | { kind: "artifact"; file: { name: string; text: string } }
   | { kind: "notice" }
 );
@@ -94,4 +96,28 @@ export type ConsentEvent = {
   policy_version: string;
   created_at: string;
 };
-export type DocumentRecord = { id: string; name: string; indexed: boolean; created_at: string };
+export type DocumentState = "active" | "deleting" | "deleted";
+export type DocumentCleanupReport = {
+  contentRemoved: boolean;
+  indexRemoved: boolean;
+  externalCopies: "none-configured";
+  metadataRetained: "tombstone";
+  attempts: number;
+  verifiedAt: string;
+};
+export type DocumentRecord = {
+  id: string;
+  name: string;
+  indexed: boolean;
+  created_at: string;
+  state: DocumentState;
+  cleanup_report: DocumentCleanupReport | null;
+};
+export type CitationPreview = {
+  id: string;
+  title: string;
+  excerpt: string;
+  location: CitationLocation;
+  state: DocumentState;
+  created_at: string;
+};

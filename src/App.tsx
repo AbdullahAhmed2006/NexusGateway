@@ -79,6 +79,10 @@ function WorkspaceShell({ account, refresh, clear }: {
 
   return (
     <div className="relative flex h-dvh min-h-0 overflow-hidden bg-canvas text-zinc-100 antialiased">
+      <a href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white">
+        Skip to main content
+      </a>
       <Sidebar account={account} threads={workspace.threads} query={workspace.query} onSearch={workspace.setQuery} currentView={effectiveView}
         activeThread={workspace.thread?.id} open={sidebarOpen} disabled={workspace.busy}
         onClose={() => setSidebarOpen(false)} onNavigate={navigate} onNew={() => openThread(null)}
@@ -88,14 +92,15 @@ function WorkspaceShell({ account, refresh, clear }: {
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4 sm:px-7">
           <button aria-label="Open navigation" className="rounded-lg border border-zinc-800 p-2 text-zinc-200 hover:bg-zinc-800 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={18} /></button>
           <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h1>
-          <div className="flex shrink-0 items-center gap-1.5 text-xs text-indigo-200">
-            <Radio size={15} />
+          <div className="flex shrink-0 items-center gap-1.5 text-xs text-indigo-200" role="status" aria-live="polite">
+            <Radio size={15} aria-hidden="true" />
             <span>{workspace.busy ? "Streaming" : "Local routing"}</span>
           </div>
         </header>
         {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}
         {prototype && showPrototypes && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
 
+        <div id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
         {effectiveView === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
           loading={workspace.loading} busy={workspace.busy} error={workspace.error}
           failed={workspace.failed} onlineMode={account.mode} onSend={workspace.send} onCancel={workspace.cancel}
@@ -109,6 +114,7 @@ function WorkspaceShell({ account, refresh, clear }: {
         {effectiveView === "gallery" && <GalleryView artifacts={INITIAL_ARTIFACTS} filter={galleryFilter} onFilterChange={setGalleryFilter}
           query={galleryQuery} onQueryChange={setGalleryQuery} downloads={{}} onDownload={() => navigate("workspace")} onNavigate={navigate} />}
         {effectiveView === "context-migration" && <ContextMigrationView onNavigate={navigate} />}
+        </div>
       </div>
     </div>
   );

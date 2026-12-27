@@ -11,18 +11,19 @@ type PlannedStep = { task: RouteTask; input: string };
 const taskBoundary = /\s*(;|\n+|\band then\b|\bthen\b|\band\s+(?=(?:write|code|summarize|search|create|generate|draw|render|design|look up)\b))\s*/i;
 
 const classifyPatterns: Record<Intent, RegExp> = {
-  code: /\b(code|component|javascript|typescript|python|html|css|java|sql|rust|program|script|function|debug|implement|c\+\+)/i,
-  document: /\b(document|file|summari[sz]e|uploaded|knowledge base|attachment|notes|report)\b/i,
-  search: /\b(search|research|look up|find online|web|sources|latest|current price)\b/i,
-  media: /\b(image|illustration|photo|render|graphic|video|audio|poster|portrait|slides)\b/i,
+  code: /\b(code|component|javascript|typescript|python|html|css|java|sql|rust|program|script|function|debug|implement|regex|api|endpoint|bug|refactor|unit test|c\+\+)/i,
+  document: /\b(document|file|summari[sz]e|uploaded|knowledge base|attachment|notes|report|pdf|thesis|chapter|paper)\b/i,
+  search: /\b(search|research|look up|find online|web|sources|latest|current price|exchange rate|weather|stock price|news)\b/i,
+  media: /\b(image|illustration|illustrate|photo|render|graphic|video|audio|poster|portrait|slides|logo|banner|icon|infographic|diagram)\b/i,
 };
 
 function intentFor(prompt: string): Intent | null {
   if (/\b(?:find|look up|search|what|show)\b[\s\S]*\b(?:in|from)\s+(?:my|the|an|our)\s+(?:uploaded\s+)?(?:document|file|notes|report)\b/i.test(prompt)) return "document";
+  if (/\b(?:search|find|look up)\b[\s\S]*\buploaded\s+(?:document|file|notes|report)\b/i.test(prompt)) return "document";
   const action = prompt.search(/\b(search|research|look up|find online)\b/i);
   const code = prompt.search(/\b(write|generate|create|implement|debug|build)\b[\s\S]{0,40}\b(code|component|function|script|program)\b/i);
   if (action >= 0 && (code < 0 || action < code)) return "search";
-  if (/\b(generate|render|draw|design|create)\b[\s\S]{0,40}\b(image|illustration|video|poster|slides)\b/i.test(prompt)) return "media";
+  if (/\b(generate|render|draw|design|create|make|illustrate)\b[\s\S]{0,40}\b(image|illustration|video|poster|slides|logo|banner|icon|infographic|diagram|photo|audio)\b/i.test(prompt)) return "media";
   return /c\+\+/i.test(prompt) ? "code" : intents.find((intent) => classifyPatterns[intent].test(prompt)) ?? null;
 }
 

@@ -2,6 +2,8 @@ import type { Intent, RouteTrace, TaskResult, TraceStep, Turn } from "../types";
 import { currentConsents, lockOwner } from "./consent";
 import { digest } from "./credentials";
 import { forOwner } from "./db";
+import { runPlanSteps } from "./dispatch";
+import { excerptWithLocation, hasDocumentLifecycle } from "./documents";
 import type { Sql } from "./db";
 import { HttpError } from "./http";
 import { modelCallsPerDay, permitsRemote, readRoutingPreference } from "./provider-policy";
@@ -41,14 +43,17 @@ async function documentResult(ownerId: string, step: PlannedStep) {
     const query = step.input.match(/"([^"]+)"/)?.[1]
       || step.input.replace(/\b(?:the|a|an|for|about|my|in|find|look|up|document|docs|search|from|uploaded|what|is|was|show|me)\b/gi, " ").trim();
     if (!query) return { result: notice(step, 'Add a term, for example Find "project deadline" in my document.'), allowed: true };
-    const [source] = await sql.query<{ id: string; name: string; excerpt: string }>(`
-      SELECT id, name, substring(content from greatest(1,
-        strpos(lower(content), lower(split_part($2, ' ', 1))) - 70
-      ) for 500) AS excerpt
+    const lifecycle = await hasDocumentLifecycle(sql);
+    const [matched] = await sql.query<{ id: string; name: string; content: string }>(`
+      SELECT id, name, content
       FROM nexus.documents
-      WHERE owner_id = $1 AND search_index @@ plainto_tsquery('simple', $2)
+      WHERE owner_id = $1 ${lifecycle ? "AND state = 'active'" : ''}
+        AND search_index @@ plainto_tsquery('simple', $2)
       ORDER BY ts_rank(search_index, plainto_tsquery('simple', $2)) DESC, created_at DESC LIMIT 1
     `, [ownerId, query]);
+    const source = matched
+      ? { id: matched.id, name: matched.name, ...excerptWithLocation(matched.content, query) }
+      : undefined;
     const result: TaskResult = source
       ? { ...notice(step, `Matched ${source.name}.`), kind: "evidence", source }
       : notice(step, "No indexed document matched that term.");
@@ -179,11 +184,11 @@ async function produce(job: Reservation, onDispatch: () => void) {
   const { plan, ownerId, manual } = job;
   const trace: RouteTrace = emptyTrace(manual);
   if (job.repairedPlan) trace.repairedPlan = true;
-  const results: TaskResult[] = [];
   const deadline = Date.now() + 44_000;
-  if (!plan.length) return { results, trace, answer: clarify };
+  if (!plan.length) return { results: [] as TaskResult[], trace, answer: clarify };
 
-  for (const step of plan) {
+  type StepOutput = { result: TaskResult; trace: TraceStep };
+  const runStep = async (step: PlannedStep, completed: ReadonlyMap<string, StepOutput>): Promise<StepOutput> => {
     const { task, input } = step;
     const start = performance.now();
     let status: TraceStep["status"] = "complete";
@@ -192,54 +197,73 @@ async function produce(job: Reservation, onDispatch: () => void) {
     let model: string | undefined;
     let detail: string;
     let result: TaskResult;
-    const dependencyFailed = task.dependsOn.some((id) => trace.steps.some((item) => item.id === id && ["blocked", "failed"].includes(item.status)));
+    const dependencyFailed = task.dependsOn.some((id) => {
+      const dependency = completed.get(id);
+      return !dependency || ["blocked", "failed"].includes(dependency.trace.status);
+    });
 
-    if (dependencyFailed) {
-      status = "blocked";
-      detail = "A prerequisite was blocked";
-      result = notice(step, "This step needs a completed result from a previous task.");
-    } else if (task.intent === "document") {
-      const lookup = await documentResult(ownerId, step);
-      result = lookup.result;
-      provider = "PostgreSQL";
-      profile = "postgres-document-index@" + registryVersion;
-      model = "Term index";
-      status = lookup.allowed ? "complete" : "blocked";
-      detail = lookup.allowed ? "Checked your private document index" : "Document indexing consent is required";
-    } else if (task.intent !== "code") {
-      status = "blocked";
-      const service = task.intent === "search" ? "search" : "media";
-      detail = `No eligible ${service} provider`;
-      result = notice(step, task.intent === "search" ? "Web research is unavailable. No search provider is active." : "Media generation is unavailable. No media provider is active.");
-    } else {
-      const generated = await produceCode(job, step, deadline, onDispatch);
-      if (generated) {
-        const { entry } = generated;
-        provider = entry.provider;
-        model = entry.model;
-        profile = `${entry.id}@${entry.version}`;
-        status = generated.status;
-        result = generated.result;
-        detail = entry.environment === "external" ? `External fallback. ${generated.detail}` : generated.detail;
-      } else if (localMode && !hasConfiguredModel(job.allowRemote)) {
-        status = "preview";
-        detail = "Selected a local language example";
-        model = "Curated examples";
-        profile = "nexus-local-preview@1.0.0";
-        result = { ...notice(step, "Local code example"), ...renderLocalExample(input), kind: "code" };
-      } else {
+    try {
+      if (dependencyFailed) {
         status = "blocked";
-        detail = "No eligible coding model";
-        result = notice(step, "No configured coding model is available within your provider preferences and prompt limit.");
+        detail = "A prerequisite was blocked";
+        result = notice(step, "This step needs a completed result from a previous task.");
+      } else if (task.intent === "document") {
+        const lookup = await documentResult(ownerId, step);
+        result = lookup.result;
+        provider = "PostgreSQL";
+        profile = "postgres-document-index@" + registryVersion;
+        model = "Term index";
+        status = lookup.allowed ? "complete" : "blocked";
+        detail = lookup.allowed ? "Checked your private document index" : "Document indexing consent is required";
+      } else if (task.intent !== "code") {
+        status = "blocked";
+        const service = task.intent === "search" ? "search" : "media";
+        detail = `No eligible ${service} provider`;
+        result = notice(step, task.intent === "search" ? "Web research is unavailable. No search provider is active." : "Media generation is unavailable. No media provider is active.");
+      } else {
+        const generated = await produceCode(job, step, deadline, onDispatch);
+        if (generated) {
+          const { entry } = generated;
+          provider = entry.provider;
+          model = entry.model;
+          profile = `${entry.id}@${entry.version}`;
+          status = generated.status;
+          result = generated.result;
+          detail = entry.environment === "external" ? `External fallback. ${generated.detail}` : generated.detail;
+        } else if (localMode && !hasConfiguredModel(job.allowRemote)) {
+          status = "preview";
+          detail = "Selected a local language example";
+          model = "Curated examples";
+          profile = "nexus-local-preview@1.0.0";
+          result = { ...notice(step, "Local code example"), ...renderLocalExample(input), kind: "code" };
+        } else {
+          status = "blocked";
+          detail = "No eligible coding model";
+          result = notice(step, "No configured coding model is available within your provider preferences and prompt limit.");
+        }
       }
+    } catch {
+      // Isolate unexpected step failures: independent steps still complete,
+      // dependents observe the failed trace status and block.
+      status = "failed";
+      detail = "This step could not be completed";
+      result = notice(step, "This step could not be completed. Edit the prompt to try again.");
     }
 
-    trace.steps.push({ ...task, provider, profile, model, status, durationMs: Math.round(performance.now() - start), detail });
-    results.push(result);
-  }
+    return {
+      result,
+      trace: { ...task, provider, profile, model, status, durationMs: Math.round(performance.now() - start), detail },
+    };
+  };
+
+  // Independent steps dispatch in parallel; dependent steps wait for their
+  // prerequisites. Outputs stay in plan order for trace, answer and SSE.
+  const outputs = await runPlanSteps(plan, runStep);
+  trace.steps = outputs.map((output) => output.trace);
+  const results = outputs.map((output) => output.result);
 
   const answer = results.map((result) => (results.length > 1 ? `${result.intent[0].toUpperCase()}${result.intent.slice(1)}\n` : "") + summarizeResult(result)).join("\n\n");
-  const outputs = results.flatMap((result): TaskResult[] => {
+  const expanded = results.flatMap((result): TaskResult[] => {
     if (result.kind !== "evidence") return [result];
     return [result, {
       taskId: result.taskId, intent: result.intent, kind: "artifact", summary: "Download evidence",
@@ -249,7 +273,7 @@ async function produce(job: Reservation, onDispatch: () => void) {
       },
     }];
   });
-  return { trace, results: outputs, answer };
+  return { trace, results: expanded, answer };
 }
 
 export async function finishTurn(job: Reservation) {

@@ -1,0 +1,497 @@
+{
+    "cases": [
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Write a Python function that returns the square of an integer"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Debug this TypeScript error in my component"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Write a SQL query to list unpaid invoices"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Refactor this Java class to remove duplication"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Give me a regex that validates an email address"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Build a REST API endpoint in Node for user signup"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Fix the bug in this loop that skips the last item"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Write a script to convert CSV rows to JSON"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Implement bubble sort in C++"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Write CSS to center a div on the page"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Add a unit test for this function"
+        },
+        {
+            "category": "single-code",
+            "expected": [
+                "code"
+            ],
+            "prompt": "Explain recursion with a code example"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Summarize my uploaded report"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Find the deadline in my notes"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "What does chapter three of the thesis say about routing?"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Extract all dates from the PDF"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Quote the attachment where it mentions the budget"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Compare the two documents I uploaded"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "List the requirements in the file"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Answer from my knowledge base about refunds"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Search the uploaded file for the word milestone"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Summarize the meeting notes"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "What is in the report about deployment?"
+        },
+        {
+            "category": "single-document",
+            "expected": [
+                "document"
+            ],
+            "prompt": "Show me the section of my document about privacy"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Search for the latest news about electric vehicles"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "What is the current exchange rate for USD to PKR?"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Look up the weather in Lahore tomorrow"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Search the web for Python release notes"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Who won the match yesterday? Search online"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Find the current price of gold"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Research competitors online and list their pricing"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Find online sources about transformer routing"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "What is the latest version of Node.js? Look it up"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Look up flight prices to Dubai"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Search for recent research on small language models"
+        },
+        {
+            "category": "single-search",
+            "expected": [
+                "search"
+            ],
+            "prompt": "Check the stock price today via web search"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Generate an image of a mountain at sunrise"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Draw a logo for a coffee shop"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Create a poster for the university demo"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Render a short video intro for the project"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Design a banner for the landing page"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Make slides for the final presentation"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Illustrate a story about a robot"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Generate a photo of a rainy street"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Create an icon for the mobile app"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Design an infographic about token budgets"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Generate audio narration for this paragraph"
+        },
+        {
+            "category": "single-media",
+            "expected": [
+                "media"
+            ],
+            "prompt": "Edit this image to remove the background"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "code",
+                "document"
+            ],
+            "prompt": "Write a Python script and then summarize the report"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "search",
+                "code"
+            ],
+            "prompt": "Search for the latest AI news and write a summary script"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "media",
+                "code"
+            ],
+            "prompt": "Generate a poster image; write the HTML code for the page"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "document",
+                "media"
+            ],
+            "prompt": "Find the deadline in my document and then create slides"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "document",
+                "search"
+            ],
+            "prompt": "Summarize the uploaded notes; search the web for the latest guidance"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "code",
+                "media"
+            ],
+            "prompt": "Write a SQL query and generate a chart image"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "search",
+                "media"
+            ],
+            "prompt": "Research online sources and then draw an infographic"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "code",
+                "document"
+            ],
+            "prompt": "Debug my Java program; summarize the report"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "media",
+                "code"
+            ],
+            "prompt": "Create a logo and write the CSS code"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "search",
+                "media"
+            ],
+            "prompt": "Look up the current weather and generate an image of the city"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "document",
+                "code"
+            ],
+            "prompt": "Find \"budget\" in my document; write Python code to total it"
+        },
+        {
+            "category": "compound",
+            "expected": [
+                "media",
+                "search"
+            ],
+            "prompt": "Generate a video intro and then search for the latest trends"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Hello there friend"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Help me with this"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Make it better please"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "What do you think about it?"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Continue from where you stopped"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Yes, do that"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Tell me more"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "I need something for tomorrow"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Can you handle it?"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Surprise me"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Fix this please"
+        },
+        {
+            "category": "ambiguous",
+            "expected": [],
+            "prompt": "Write something nice"
+        }
+    ],
+    "description": "Synthetic labelled evaluation set for the rule-based IR-01 intent classifier. Not the ML-01 training dataset and not human-reviewed production data; it measures the deterministic router only, with no SLM/ML claim."
+}

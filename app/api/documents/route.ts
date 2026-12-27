@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { currentConsents, lockOwner } from "@/src/lib/server/consent";
 import { forOwner } from "@/src/lib/server/db";
+import { hasDocumentLifecycle, verifiedCleanupReport } from "@/src/lib/server/documents";
 import { body, handle, HttpError, privateJson, sameOrigin, uuid } from "@/src/lib/server/http";
 import { requireSession } from "@/src/lib/server/session";
 import type { DocumentRecord } from "@/src/lib/types";
@@ -8,13 +9,20 @@ import type { DocumentRecord } from "@/src/lib/types";
 export const dynamic = "force-dynamic";
 const maximum = 256 * 1024;
 
+const recordColumns = (lifecycle: boolean) => lifecycle
+  ? "id, name, search_index IS NOT NULL AS indexed, created_at, state, cleanup_report"
+  : "id, name, search_index IS NOT NULL AS indexed, created_at, 'active' AS state, NULL AS cleanup_report";
+
 export function GET() {
   return handle(async () => {
     const { owner_id: ownerId } = await requireSession();
-    const documents = await forOwner(ownerId, (sql) => sql.query<DocumentRecord>(`
-      SELECT id, name, search_index IS NOT NULL AS indexed, created_at
-      FROM nexus.documents WHERE owner_id = $1 ORDER BY created_at DESC
-    `, [ownerId]));
+    const documents = await forOwner(ownerId, async (sql) => {
+      const lifecycle = await hasDocumentLifecycle(sql);
+      return sql.query<DocumentRecord>(`
+        SELECT ${recordColumns(lifecycle)}
+        FROM nexus.documents WHERE owner_id = $1 ORDER BY created_at DESC
+      `, [ownerId]);
+    });
     return privateJson({ documents });
   });
 }
@@ -43,10 +51,11 @@ export function POST(request: Request) {
       await lockOwner(sql, ownerId);
       const consent = await currentConsents(sql, ownerId);
       if (!consent.ingestion?.accepted) throw new HttpError(403, "Enable document ingestion in Privacy before uploading.");
+      const lifecycle = await hasDocumentLifecycle(sql);
       const [row] = await sql.query<DocumentRecord>(`
         INSERT INTO nexus.documents (id, owner_id, name, content, search_index)
         VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN to_tsvector('simple', $4) END)
-        RETURNING id, name, search_index IS NOT NULL AS indexed, created_at
+        RETURNING ${recordColumns(lifecycle)}
       `, [randomUUID(), ownerId, file.name.slice(0, 200), content, consent.vectorization?.accepted === true]);
       return row;
     });
@@ -60,19 +69,67 @@ export function PATCH(request: Request) {
     const { owner_id: ownerId } = await requireSession();
     const { id, action } = await body(request);
     if (!uuid(id) || (action !== "index" && action !== "delete")) throw new HttpError(400, "Choose a document and an action.");
-    const changed = await forOwner(ownerId, async (sql) => {
+
+    if (action === "index") {
+      const changed = await forOwner(ownerId, async (sql) => {
+        await lockOwner(sql, ownerId);
+        const consent = await currentConsents(sql, ownerId);
+        if (!consent.vectorization?.accepted) throw new HttpError(403, "Enable document indexing in Privacy first.");
+        const lifecycle = await hasDocumentLifecycle(sql);
+        return sql.query(`
+          UPDATE nexus.documents SET search_index = to_tsvector('simple', content)
+          WHERE owner_id = $1 AND id = $2 ${lifecycle ? "AND state = 'active'" : ""} RETURNING id
+        `, [ownerId, id]);
+      });
+      if (!changed.length) throw new HttpError(404, "This document was not found.");
+      return privateJson({ updated: true });
+    }
+
+    // VR-05 removal: first commit the deleting flag (and clear the index) so
+    // the document is excluded from search/preview immediately, then run the
+    // retryable cleanup in a second transaction. If cleanup fails, the row
+    // stays in `deleting` and repeating this action retries it.
+    const marked = await forOwner(ownerId, async (sql) => {
       await lockOwner(sql, ownerId);
-      if (action === "delete") {
-        return sql.query("DELETE FROM nexus.documents WHERE owner_id = $1 AND id = $2 RETURNING id", [ownerId, id]);
-      }
-      const consent = await currentConsents(sql, ownerId);
-      if (!consent.vectorization?.accepted) throw new HttpError(403, "Enable document indexing in Privacy first.");
-      return sql.query(`
-        UPDATE nexus.documents SET search_index = to_tsvector('simple', content)
-        WHERE owner_id = $1 AND id = $2 RETURNING id
+      if (!await hasDocumentLifecycle(sql)) return null;
+      const [row] = await sql.query<{ state: string; cleanup_attempts: number; cleanup_report: unknown }>(`
+        UPDATE nexus.documents
+        SET state = CASE WHEN state = 'deleted' THEN 'deleted' ELSE 'deleting' END,
+            deleting_at = coalesce(deleting_at, now()),
+            search_index = NULL,
+            cleanup_attempts = CASE WHEN state = 'deleted' THEN cleanup_attempts ELSE cleanup_attempts + 1 END
+        WHERE owner_id = $1 AND id = $2
+        RETURNING state, cleanup_attempts, cleanup_report
       `, [ownerId, id]);
+      return row ?? false;
     });
-    if (!changed.length) throw new HttpError(404, "This document was not found.");
-    return privateJson({ updated: true });
+
+    if (marked === null) {
+      // Hosted schema has not applied the lifecycle migration yet: keep the
+      // previous owner-scoped hard delete rather than breaking removal.
+      const changed = await forOwner(ownerId, async (sql) => {
+        await lockOwner(sql, ownerId);
+        return sql.query("DELETE FROM nexus.documents WHERE owner_id = $1 AND id = $2 RETURNING id", [ownerId, id]);
+      });
+      if (!changed.length) throw new HttpError(404, "This document was not found.");
+      return privateJson({ updated: true, state: "deleted", cleanup: null, lifecycleMigrationPending: true });
+    }
+    if (!marked) throw new HttpError(404, "This document was not found.");
+    if (marked.state === "deleted") {
+      return privateJson({ updated: true, state: "deleted", cleanup: marked.cleanup_report });
+    }
+
+    const cleanup = verifiedCleanupReport(marked.cleanup_attempts);
+    const [cleaned] = await forOwner(ownerId, async (sql) => {
+      await lockOwner(sql, ownerId);
+      return sql.query<{ state: string }>(`
+        UPDATE nexus.documents
+        SET content = '', search_index = NULL, state = 'deleted', cleanup_report = $3::jsonb
+        WHERE owner_id = $1 AND id = $2 AND state = 'deleting'
+        RETURNING state
+      `, [ownerId, id, JSON.stringify(cleanup)]);
+    });
+    if (!cleaned) throw new HttpError(409, "Document removal is still in progress. Retry removal to finish cleanup.");
+    return privateJson({ updated: true, state: "deleted", cleanup });
   });
 }
