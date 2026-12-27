@@ -1,4 +1,5 @@
 import { forOwner } from "@/src/lib/server/db";
+import { hasDocumentChunks } from "@/src/lib/server/document-index";
 import { excerptWithLocation, hasDocumentLifecycle } from "@/src/lib/server/documents";
 import { handle, HttpError, privateJson, uuid } from "@/src/lib/server/http";
 import { requireSession } from "@/src/lib/server/session";
@@ -18,7 +19,9 @@ export function GET(request: Request, { params }: Context) {
     const { owner_id: ownerId } = await requireSession();
     const { id } = await params;
     if (!uuid(id)) throw new HttpError(404, "This document source is unavailable.");
-    const query = new URL(request.url).searchParams.get("q")?.slice(0, 200) ?? undefined;
+    const searchParams = new URL(request.url).searchParams;
+    const query = searchParams.get("q")?.slice(0, 200) ?? undefined;
+    const chunkId = searchParams.get("chunk")?.slice(0, 200) ?? undefined;
     const preview = await forOwner(ownerId, async (sql): Promise<CitationPreview> => {
       const lifecycle = await hasDocumentLifecycle(sql);
       const [document] = await sql.query<{
@@ -30,6 +33,28 @@ export function GET(request: Request, { params }: Context) {
       if (!document) throw new HttpError(404, "This document source is unavailable.");
       if (document.state !== "active") {
         throw new HttpError(410, "This document source is unavailable because the document was removed.");
+      }
+      // VR-02/VR-07: a chunk citation resolves to exactly that chunk,
+      // rechecked against ownership and active state on every request.
+      if (chunkId && await hasDocumentChunks(sql)) {
+        const [chunk] = await sql.query<{
+          chunk_id: string; section: string | null; start_line: number;
+          start_offset: number; content: string;
+        }>(`
+          SELECT chunk_id, section, start_line, start_offset, content
+          FROM nexus.document_chunks
+          WHERE owner_id = $1 AND document_id = $2 AND chunk_id = $3
+        `, [ownerId, id, chunkId]);
+        if (!chunk) throw new HttpError(404, "This document source is unavailable.");
+        return {
+          id: document.id,
+          title: document.name,
+          excerpt: chunk.content.slice(0, 900),
+          location: { section: chunk.section, line: chunk.start_line, characterOffset: chunk.start_offset },
+          chunkId: chunk.chunk_id,
+          state: document.state,
+          created_at: document.created_at,
+        };
       }
       const { excerpt, location } = excerptWithLocation(document.content, query);
       return {

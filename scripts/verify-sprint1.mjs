@@ -200,6 +200,7 @@ await test("DP-01 and DP-02 consent, document matching, withdrawal and isolation
   await save("vectorization", true);
   const { document } = await post("/api/documents", draft(), a, 201);
   assert.equal(document.indexed, true);
+  assert.ok(document.chunk_count >= 1);
   assert.deepEqual((await call("/api/documents", { client: b })).documents, []);
   await patch("/api/documents", { id: document.id, action: "delete" }, b, 404);
   const query = 'Find "zirconium" in my document';
@@ -215,6 +216,17 @@ await test("DP-01 and DP-02 consent, document matching, withdrawal and isolation
   assert.ok(artifact.file.text.includes(document.id));
   assert.deepEqual(await run(query, requestId), response);
   assert.equal(evidence.source.location.line, 1);
+  assert.ok(evidence.source.chunkId.startsWith(document.id + "#chunk-"));
+  assert.ok(evidence.sources.length >= 1);
+  assert.equal(evidence.sources[0].chunkId, evidence.source.chunkId);
+  assert.ok(artifact.file.text.includes(evidence.source.chunkId));
+  const { preview: chunkPreview } = await call(
+    "/api/documents/" + document.id + "/preview?chunk=" + encodeURIComponent(evidence.source.chunkId),
+    { client: a },
+  );
+  assert.equal(chunkPreview.chunkId, evidence.source.chunkId);
+  assert.match(chunkPreview.excerpt, /zirconium/);
+  await call("/api/documents/" + document.id + "/preview?chunk=" + encodeURIComponent(evidence.source.chunkId), { client: b, status: 404 });
   const previewPath = "/api/documents/" + document.id + "/preview?q=zirconium";
   const { preview } = await call(previewPath, { client: a });
   assert.equal(preview.title, "notes.txt");

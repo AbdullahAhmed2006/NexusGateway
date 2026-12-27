@@ -97,7 +97,7 @@ export function KnowledgeBaseView({ onNavigate }: { onNavigate: (view: View) => 
                   <p className="mt-1 text-xs text-zinc-400">
                     {document.state === "deleted" ? "Removed · cleanup verified"
                       : document.state === "deleting" ? "Removing · excluded from search"
-                      : document.indexed ? "Indexed" : "Stored only"} · {dateLabel(document.created_at)}
+                      : document.indexed ? `Indexed${document.chunk_count ? ` · ${document.chunk_count} chunks` : ""}` : "Stored only"} · {dateLabel(document.created_at)}
                   </p>
                   {document.state === "deleted" && document.cleanup_report && <p className="mt-1 text-xs text-zinc-500">
                     Content and index removed · {document.cleanup_report.attempts} cleanup {document.cleanup_report.attempts === 1 ? "attempt" : "attempts"}

@@ -3,6 +3,7 @@ import { currentConsents, lockOwner } from "./consent";
 import { digest } from "./credentials";
 import { forOwner } from "./db";
 import { runPlanSteps } from "./dispatch";
+import { hasDocumentChunks, searchDocumentChunks } from "./document-index";
 import { excerptWithLocation, hasDocumentLifecycle } from "./documents";
 import type { Sql } from "./db";
 import { HttpError } from "./http";
@@ -44,6 +45,21 @@ async function documentResult(ownerId: string, step: PlannedStep) {
       || step.input.replace(/\b(?:the|a|an|for|about|my|in|find|look|up|document|docs|search|from|uploaded|what|is|was|show|me)\b/gi, " ").trim();
     if (!query) return { result: notice(step, 'Add a term, for example Find "project deadline" in my document.'), allowed: true };
     const lifecycle = await hasDocumentLifecycle(sql);
+    // VR-02: BM25 over owner-scoped chunks when the chunk index exists;
+    // grounded excerpts carry chunk IDs for VR-03/VR-07. Hosted schemas
+    // without the chunk migration fall through to the tsvector match below.
+    if (await hasDocumentChunks(sql)) {
+      const sources = await searchDocumentChunks(sql, ownerId, query, lifecycle, 5);
+      if (sources.length) {
+        const [top] = sources;
+        const result: TaskResult = {
+          ...notice(step, `Matched ${top.name}.`), kind: "evidence",
+          source: { id: top.id, name: top.name, excerpt: top.excerpt, location: top.location, chunkId: top.chunkId, score: top.score },
+          sources,
+        };
+        return { result, allowed: true };
+      }
+    }
     const [matched] = await sql.query<{ id: string; name: string; content: string }>(`
       SELECT id, name, content
       FROM nexus.documents
@@ -211,8 +227,8 @@ async function produce(job: Reservation, onDispatch: () => void) {
         const lookup = await documentResult(ownerId, step);
         result = lookup.result;
         provider = "PostgreSQL";
-        profile = "postgres-document-index@" + registryVersion;
-        model = "Term index";
+        profile = "bm25-chunks-v1@" + registryVersion;
+        model = "BM25 chunk index (interim, no embeddings)";
         status = lookup.allowed ? "complete" : "blocked";
         detail = lookup.allowed ? "Checked your private document index" : "Document indexing consent is required";
       } else if (task.intent !== "code") {
@@ -269,7 +285,7 @@ async function produce(job: Reservation, onDispatch: () => void) {
       taskId: result.taskId, intent: result.intent, kind: "artifact", summary: "Download evidence",
       file: {
         name: `nexus-${result.taskId}-evidence.txt`,
-        text: `${result.source.name}\nDocument reference ${result.source.id}\n\n${result.source.excerpt}\n`,
+        text: `${result.source.name}\nDocument reference ${result.source.id}${result.source.chunkId ? `\nChunk reference ${result.source.chunkId}` : ""}\n\n${result.source.excerpt}\n`,
       },
     }];
   });
