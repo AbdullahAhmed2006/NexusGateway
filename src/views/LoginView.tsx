@@ -9,7 +9,7 @@ import { Notice } from "../components/Notice";
 import { api, errorMessage, json } from "../lib/client";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
-type Mode = "signin" | "signup" | "reset";
+type Mode = "signin" | "signup" | "reset" | "verify";
 
 export function LoginView({ mode, onSignedIn, onHelp, notice }: {
   mode: "local" | "hosted";
@@ -21,6 +21,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
+  const [code, setCode] = useState("");
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -30,6 +31,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
   function switchAction(next: Mode) {
     setAction(next);
     setPassword("");
+    setCode("");
     setMessage("");
     setError("");
   }
@@ -43,6 +45,11 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
       if (action === "signin") {
         await api("/api/auth/login", json("POST", { email, password }));
         await onSignedIn();
+      } else if (action === "verify") {
+        await api("/api/auth/verify", json("POST", { email, code }));
+        setCode("");
+        setAction("signin");
+        setMessage("Email verified. Sign in to open your workspace.");
       } else {
         const endpoint = action === "signup" ? "signup" : "reset-password";
         const result = await api<{ message: string }>(`/api/auth/${endpoint}`, json("POST", {
@@ -50,6 +57,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
         }));
         setMessage(result.message);
         setPassword("");
+        if (action === "signup") setAction("verify");
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -92,9 +100,9 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
           </div>
         </section>
         <section className="order-1 rounded-2xl border border-white/[0.09] bg-surface p-5 shadow-xl shadow-black/20 sm:p-8 lg:order-none">
-          <h2 className="text-xl font-semibold tracking-tight">{action === "signin" ? "Sign in" : action === "signup" ? "Create your account" : "Reset your password"}</h2>
+          <h2 className="text-xl font-semibold tracking-tight">{action === "signin" ? "Sign in" : action === "signup" ? "Create your account" : action === "verify" ? "Enter verification code" : "Reset your password"}</h2>
           <p className="mt-1 text-sm text-zinc-400">
-            {action === "signin" ? "Continue to your workspace." : action === "signup" ? "Verify your email before signing in." : "We’ll send a password reset link to your email."}
+            {action === "signin" ? "Continue to your workspace." : action === "signup" ? "Verify your email before signing in." : action === "verify" ? "Enter the 6-digit code sent to your email. The verification link in the same email also works." : "We’ll send a password reset link to your email."}
           </p>
           <div className="mt-5 space-y-3">
             {error && <Notice tone="error">{error}</Notice>}
@@ -108,7 +116,10 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
             <label className="block text-sm text-zinc-300">Email address
               <input className={fieldClass} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} placeholder={local ? "student@example.test" : "you@example.com"} />
             </label>
-            {action !== "reset" && <label className="block text-sm text-zinc-300">Password
+            {action === "verify" && <label className="block text-sm text-zinc-300">6-digit code
+              <input className={`${fieldClass} tracking-[0.35em]`} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} placeholder="123456" />
+            </label>}
+            {(action === "signin" || action === "signup") && <label className="block text-sm text-zinc-300">Password
               <span className="relative block">
                 <input className={`${fieldClass} pr-11`} type={visible ? "text" : "password"} autoComplete={action === "signup" ? "new-password" : "current-password"} value={password}
                   required minLength={action === "signup" ? 12 : undefined} maxLength={128} onChange={(event) => setPassword(event.target.value)} />
@@ -119,14 +130,15 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
               {action === "signup" && <span className="mt-1.5 block text-xs text-zinc-400">At least 12 characters</span>}
             </label>}
             <button type="submit" className={`${solidButton} w-full justify-center`} disabled={pending}>
-              {pending ? "Please wait…" : action === "signin" ? "Sign in" : action === "signup" ? "Create account" : "Send reset link"}
+              {pending ? "Please wait…" : action === "signin" ? "Sign in" : action === "signup" ? "Create account" : action === "verify" ? "Verify email" : "Send reset link"}
               {!pending && <ArrowRight size={16} />}
             </button>
           </form>
           <div className="mt-4 flex flex-wrap justify-between gap-3 text-xs">
             <button disabled={pending} className="text-indigo-200 hover:underline" onClick={() => switchAction(action === "signin" ? "signup" : "signin")}>{action === "signin" ? "Create an account" : "Back to sign in"}</button>
             {action === "signin" && <button disabled={pending} className="text-indigo-200 hover:underline" onClick={() => switchAction("reset")}>Forgot password?</button>}
-            {action === "signup" && <button disabled={pending || !email} className="text-indigo-200 hover:underline disabled:text-zinc-500" onClick={resend}>Resend verification</button>}
+            {(action === "signup" || action === "verify") && <button disabled={pending || !email} className="text-indigo-200 hover:underline disabled:text-zinc-500" onClick={resend}>Resend code</button>}
+            {action === "signin" && <button disabled={pending} className="text-indigo-200 hover:underline" onClick={() => switchAction("verify")}>Enter verification code</button>}
           </div>
           {local ? (
             <div className="mt-6 border-t border-zinc-800 pt-4">
@@ -135,7 +147,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
               </a>
               <p className="mt-1.5 text-xs text-zinc-400">Verification and reset messages stay in this local inbox. OAuth is available in hosted mode.</p>
             </div>
-          ) : action !== "reset" && (
+          ) : (action === "signin" || action === "signup") && (
             <div className="mt-6 grid grid-cols-2 gap-2 border-t border-zinc-800 pt-4">
               <a className={`${secondaryButton} justify-center`} href="/api/auth/oauth?provider=google"><GoogleIcon /> Google</a>
               <a className={`${secondaryButton} justify-center`} href="/api/auth/oauth?provider=github"><GitHubIcon /> GitHub</a>

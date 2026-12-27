@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { User } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import { createServerSupabaseClient } from "../supabase/server";
@@ -19,12 +19,12 @@ type Account = {
 };
 
 type LinkPurpose = "verify" | "reset";
-const confirmation = "If this email can receive a verification link, check your inbox to continue.";
+const confirmation = "If this email can receive a verification code, check your inbox for the 6-digit code or verification link.";
 const resetConfirmation = "If an account exists for this email, you will receive a password reset link.";
 
 async function localLink(sql: Sql, account: Account, purpose: LinkPurpose, origin: string) {
   const token = randomBytes(32).toString("base64url");
-  const hours = purpose === "verify" ? 1 : 24;
+  const hours = purpose === "verify" ? 24 : 1;
   await sql.query("DELETE FROM nexus.auth_links WHERE owner_id = $1 AND purpose = $2", [account.id, purpose]);
   await sql.query(`
     INSERT INTO nexus.auth_links (token_hash, owner_id, purpose, expires_at)
@@ -35,6 +35,19 @@ async function localLink(sql: Sql, account: Account, purpose: LinkPurpose, origi
   await sql.query(
     "INSERT INTO nexus.demo_mail (recipient, subject, action_url) VALUES ($1, $2, $3)",
     [account.email, purpose === "verify" ? "Verify your Nexus Gateway email" : "Reset your Nexus Gateway password", url.toString()],
+  );
+}
+
+async function localOtp(sql: Sql, account: Account) {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  await sql.query("DELETE FROM nexus.auth_links WHERE owner_id = $1 AND purpose = 'otp'", [account.id]);
+  await sql.query(`
+    INSERT INTO nexus.auth_links (token_hash, owner_id, purpose, expires_at)
+    VALUES ($1, $2, 'otp', now() + interval '15 minutes')
+  `, [await digest("email otp", `${account.id}:${code}`), account.id]);
+  await sql.query(
+    "INSERT INTO nexus.demo_mail (recipient, subject) VALUES ($1, $2)",
+    [account.email, `Your Nexus Gateway verification code is ${code}`],
   );
 }
 
@@ -84,6 +97,7 @@ export async function register(input: Record<string, unknown>, request: Request)
     if (!account) return;
     await sql.query("INSERT INTO nexus.profiles (owner_id, display_name) VALUES ($1, $2)", [account.id, name]);
     await localLink(sql, account, "verify", requestOrigin(request));
+    await localOtp(sql, account);
   });
   return confirmation;
 }
@@ -100,7 +114,10 @@ export async function resendVerification(input: Record<string, unknown>, request
   const db = await database();
   await db.transaction(async (sql) => {
     const [account] = await sql.query<Account>("SELECT * FROM nexus.accounts WHERE email = $1 AND NOT verified FOR UPDATE", [email]);
-    if (account) await localLink(sql, account, "verify", requestOrigin(request));
+    if (account) {
+      await localLink(sql, account, "verify", requestOrigin(request));
+      await localOtp(sql, account);
+    }
   });
   return confirmation;
 }
@@ -226,6 +243,44 @@ export async function acceptEmailLink(token: string, purpose: string, request: R
   });
   await setSessionCookie(session);
   return "reset";
+}
+
+export async function acceptEmailOtp(input: Record<string, unknown>) {
+  const email = validEmail(input.email);
+  const code = typeof input.code === "string" ? input.code.trim() : "";
+  if (!/^\d{6}$/.test(code)) throw new HttpError(400, "Enter the 6-digit code from your email.");
+  await limitAttempts("email otp", email, 5, 300);
+  if (!localMode) {
+    const supabase = await createServerSupabaseClient();
+    const { data, error } = await supabase.auth.verifyOtp({ email, token: code, type: "signup" });
+    if (error || !data.user?.email_confirmed_at) {
+      throw new HttpError(400, "This code is invalid or has expired. Request a new code and try again.");
+    }
+    const user = data.user;
+    const db = await database();
+    await db.transaction((sql) => verifiedAccount(sql, user));
+    await supabase.auth.signOut({ scope: "local" });
+    await clearAttempts("email otp", email);
+    return "verified";
+  }
+  const db = await database();
+  const verified = await db.transaction(async (sql) => {
+    const [account] = await sql.query<Account>(
+      "SELECT * FROM nexus.accounts WHERE email = $1 AND NOT verified FOR UPDATE", [email],
+    );
+    if (!account) return false;
+    const [link] = await sql.query<{ owner_id: string }>(`
+      DELETE FROM nexus.auth_links WHERE token_hash = $1 AND purpose = 'otp' AND expires_at > now()
+      RETURNING owner_id
+    `, [await digest("email otp", `${account.id}:${code}`)]);
+    if (!link || link.owner_id !== account.id) return false;
+    await sql.query("UPDATE nexus.accounts SET verified = true WHERE id = $1", [account.id]);
+    await sql.query("DELETE FROM nexus.auth_links WHERE owner_id = $1 AND purpose = 'verify'", [account.id]);
+    return true;
+  });
+  if (!verified) throw new HttpError(400, "This code is invalid or has expired. Request a new code and try again.");
+  await clearAttempts("email otp", email);
+  return "verified";
 }
 
 export async function acceptHostedCallback(request: Request) {
