@@ -815,7 +815,7 @@ export async function resolveFactConflict(
 
 /**
  * SM-08 checkpoints: named snapshots of one thread's Tier 1 facts and
- * Tier 2 SSO (migration 202612280005_memory_checkpoints.sql). Restoring
+ * Tier 2 SSO (migration 202612280006_memory_checkpoints.sql). Restoring
  * replaces the thread's memory with the snapshot; conversation turns
  * are not rewound. Detected before use like the memory tables, so a
  * hosted deployment without the migration reports unavailable instead

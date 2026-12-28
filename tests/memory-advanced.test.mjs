@@ -30,7 +30,7 @@ async function memoryDatabase() {
   const migrations = new URL("../supabase/migrations/", import.meta.url);
   await pg.exec(await readFile(new URL("202612090001_nexus_workspace.sql", migrations), "utf8"));
   await pg.exec(await readFile(new URL("202612280004_memory_foundation.sql", migrations), "utf8"));
-  await pg.exec(await readFile(new URL("202612280005_memory_checkpoints.sql", migrations), "utf8"));
+  await pg.exec(await readFile(new URL("202612280006_memory_checkpoints.sql", migrations), "utf8"));
   return pg;
 }
 
