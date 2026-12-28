@@ -1,4 +1,6 @@
 import type { Sql } from "./db";
+import { defaultTokenBudget, defaultTokenMonitor } from "./memory.ts";
+import type { TokenBudgetMonitor } from "./memory.ts";
 
 /**
  * SM-04 token-budget monitoring (SCRUM-82), Slice 1: capture + persist.
@@ -7,8 +9,9 @@ import type { Sql } from "./db";
  * `prompt_eval_count` / `eval_count`). They are never estimated here:
  * when the provider does not report counts, usage stays `null`
  * (unknown), which is not the same as zero. Estimates live behind the
- * SM-03 `TokenBudgetMonitor` seam in memory.ts and are not touched by
- * this slice; calibration against these measured events is Slice 4.
+ * SM-03 `TokenBudgetMonitor` seam in memory.ts; Slice 4 (below)
+ * calibrates that estimate against these measured events without
+ * changing the interface or memory.ts.
  *
  * The hosted migration is applied by an admin (Abdullah). Until then
  * `hasUsageTable` keeps capture a graceful no-op, following the
@@ -220,4 +223,91 @@ export async function readTokenUsage(
     warning: ratio !== null && ratio >= usageWarningThreshold,
     byModel,
   };
+}
+
+/**
+ * SM-04 Slice 4: calibrated TokenBudgetMonitor.
+ *
+ * The SM-03 monitor interface is sync and text-only, so its estimate
+ * can never be a measured count: the provider reports tokens after
+ * dispatch, and prompt_eval_count also covers system/schema text.
+ * Instead the chars/4 heuristic is calibrated with the owner's recent
+ * measured ratio (input_tokens / input_chars). The result is still
+ * an estimate, labelled as such everywhere; memory.ts and the
+ * TokenBudgetMonitor interface are unchanged.
+ *
+ * Guardrails: at least 5 measured dispatches and 1,000 measured
+ * input chars, and the ratio must sit in a sane range, otherwise the
+ * default chars/4 monitor is used. A bad calibration must never
+ * distort the 80% distillation trigger.
+ */
+export const calibrationMinDispatches = 5;
+export const calibrationMinInputChars = 1_000;
+export const calibrationMinTokensPerChar = 0.05;
+export const calibrationMaxTokensPerChar = 1.0;
+
+export type CalibrationStats = {
+  measuredDispatches: number;
+  inputTokens: number;
+  inputChars: number;
+};
+
+/** Measured tokens-per-char ratio, or null when data is too thin or implausible. */
+export function calibrationTokensPerChar(stats: CalibrationStats): number | null {
+  if (stats.measuredDispatches < calibrationMinDispatches) return null;
+  if (stats.inputChars < calibrationMinInputChars) return null;
+  if (!Number.isFinite(stats.inputTokens) || stats.inputTokens <= 0) return null;
+  const ratio = stats.inputTokens / stats.inputChars;
+  if (ratio < calibrationMinTokensPerChar || ratio > calibrationMaxTokensPerChar) return null;
+  return ratio;
+}
+
+export function createCalibratedTokenMonitor(input: {
+  budget?: number;
+  tokensPerChar: number | null;
+}): TokenBudgetMonitor {
+  const budget = input.budget ?? defaultTokenBudget;
+  const ratio = input.tokensPerChar;
+  if (
+    ratio === null || !Number.isFinite(ratio)
+    || ratio < calibrationMinTokensPerChar || ratio > calibrationMaxTokensPerChar
+  ) {
+    return budget === defaultTokenBudget
+      ? defaultTokenMonitor
+      : { budget, estimate: (text) => Math.ceil(text.length / 4) };
+  }
+  return { budget, estimate: (text) => Math.ceil(text.length * ratio) };
+}
+
+/**
+ * Build the monitor for one owner from their measured usage over the
+ * last 30 days (complete Ollama dispatches only). Falls back to the
+ * default chars/4 monitor when the hosted migration has not been
+ * applied yet or measured data is too thin — never a fake ratio.
+ */
+export async function readCalibratedTokenMonitor(
+  sql: Sql,
+  ownerId: string,
+): Promise<TokenBudgetMonitor> {
+  if (!(await hasUsageTable(sql))) return defaultTokenMonitor;
+  const rows = await sql.query<{
+    measured_dispatches: number;
+    input_tokens: number;
+    input_chars: number;
+  }>(`
+    SELECT count(*)::int AS measured_dispatches,
+      coalesce(sum(input_tokens), 0)::int AS input_tokens,
+      coalesce(sum(input_chars), 0)::int AS input_chars
+    FROM nexus.model_usage_events
+    WHERE owner_id = $1 AND source = 'ollama' AND outcome = 'complete'
+      AND input_tokens IS NOT NULL AND input_chars > 0
+      AND created_at > now() - interval '30 days'
+  `, [ownerId]);
+  const row = rows[0];
+  const tokensPerChar = calibrationTokensPerChar({
+    measuredDispatches: Number(row?.measured_dispatches ?? 0),
+    inputTokens: Number(row?.input_tokens ?? 0),
+    inputChars: Number(row?.input_chars ?? 0),
+  });
+  return createCalibratedTokenMonitor({ tokensPerChar });
 }
