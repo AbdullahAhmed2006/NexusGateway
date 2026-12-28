@@ -17,9 +17,13 @@ export function POST(request: Request, { params }: { params: Promise<{ id: strin
     const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
     const max = maximumPromptLength;
     if (!prompt || prompt.length > max) throw new HttpError(400, `Enter a prompt between 1 and ${max} characters.`);
+    const revisionOf = input.revisionOf ?? null;
+    if (revisionOf !== null && (!uuid(revisionOf) || revisionOf === input.requestId)) {
+      throw new HttpError(400, "A revision must reference a different saved prompt.");
+    }
     const manual = input.intent ?? null;
     if (manual !== null && !isIntent(manual)) throw new HttpError(400, "Choose a supported intent.");
-    const result = await reserveTurn(ownerId, id, input.requestId, prompt, manual);
+    const result = await reserveTurn(ownerId, id, input.requestId, prompt, manual, revisionOf);
     if ("turn" in result) return streamTurn(Promise.resolve(result.turn), request.signal);
     const completion = finishTurn(result.reservation);
     after(async () => { await completion.catch(() => null); });
