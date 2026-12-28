@@ -9,6 +9,7 @@ import {
   defaultDailyTokenBudget,
   hasUsageTable,
   parseOllamaUsage,
+  readTokenUsage,
   recordUsageEvents,
 } from "../src/lib/server/token-usage.ts";
 
@@ -184,4 +185,58 @@ test("SM-04 capture is a graceful no-op before the hosted migration", async () =
   assert.equal(await hasUsageTable(sql), false);
   const inserted = await recordUsageEvents(sql, owner, randomUUID(), randomUUID(), [event(0)]);
   assert.equal(inserted, 0);
+});
+
+test("SM-04 Slice 2 readTokenUsage aggregates measured only, unknown separate", async () => {
+  const pg = await usageDatabase();
+  const ownerA = randomUUID();
+  const ownerB = randomUUID();
+  const threadA = randomUUID();
+  await pg.query("INSERT INTO nexus.accounts (id, email) VALUES ($1, $2), ($3, $4)",
+    [ownerA, "a2@example.test", ownerB, "b2@example.test"]);
+  await pg.query("INSERT INTO nexus.threads (id, owner_id, title) VALUES ($1, $2, 'Usage2')",
+    [threadA, ownerA]);
+  await asOwner(pg, ownerA, (sql) => recordUsageEvents(sql, ownerA, threadA, randomUUID(), [
+    event(0),
+    event(1, { outcome: "failed", usage: null }),
+    event(2, { usage: { inputTokens: 300, outputTokens: 60, totalTokens: 360, source: "ollama", measured: true } }),
+  ]));
+  const summary = await asOwner(pg, ownerA, (sql) => readTokenUsage(sql, ownerA, {}));
+  assert.equal(summary.available, true);
+  assert.equal(summary.windowHours, 24);
+  assert.equal(summary.inputTokens, 400);
+  assert.equal(summary.outputTokens, 80);
+  assert.equal(summary.totalTokens, 480);
+  assert.equal(summary.measuredDispatches, 2);
+  assert.equal(summary.unknownDispatches, 1);
+  assert.equal(summary.budgetTokens, 200_000);
+  assert.equal(summary.warning, false);
+  assert.equal(summary.byModel.length, 1);
+  assert.equal(summary.byModel[0].providerProfile, "ollama-on-premises");
+  assert.equal(summary.byModel[0].model, "gemma4:e4b");
+  assert.equal(summary.byModel[0].totalTokens, 480);
+
+  const theirs = await asOwner(pg, ownerB, (sql) => readTokenUsage(sql, ownerB, {}));
+  assert.equal(theirs.available, true);
+  assert.equal(theirs.totalTokens, 0);
+  assert.deepEqual(theirs.byModel, []);
+
+  const warned = await asOwner(pg, ownerA, (sql) =>
+    readTokenUsage(sql, ownerA, { NEXUS_DAILY_TOKEN_BUDGET: "500" }));
+  assert.equal(warned.ratio, 480 / 500);
+  assert.equal(warned.warning, true);
+});
+
+test("SM-04 Slice 2 readTokenUsage is unavailable, not fake zero, before migration", async () => {
+  const pg = await usageDatabase(false);
+  const sql = { query: async (text, params) => (await pg.query(text, params)).rows };
+  const summary = await readTokenUsage(sql, randomUUID(), {});
+  assert.equal(summary.available, false);
+  assert.equal(summary.totalTokens, null);
+  assert.equal(summary.inputTokens, null);
+  assert.equal(summary.measuredDispatches, null);
+  assert.equal(summary.unknownDispatches, null);
+  assert.equal(summary.ratio, null);
+  assert.equal(summary.warning, false);
+  assert.deepEqual(summary.byModel, []);
 });
