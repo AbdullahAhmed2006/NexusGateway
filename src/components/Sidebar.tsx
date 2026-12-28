@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { ChevronDown, CircleHelp, Files, GitBranch, LayoutGrid, LogOut, MessageSquare, Pin, Plus, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import type { SignedIn, Thread, View } from "../lib/types";
 import { fieldClass, solidButton } from "../lib/ui";
@@ -40,29 +42,35 @@ function timeLabel(time: string) {
 }
 
 export function Sidebar({ account, currentView, threads, query, onSearch, activeThread, open, disabled, onClose, onNavigate, onThread, onNew, onSignOut }: Props) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  // When the mobile drawer opens, move focus into it (its close button);
+  // on desktop the sidebar is always visible, so leave focus alone.
+  useEffect(() => {
+    if (open && window.matchMedia("(max-width: 1023px)").matches) closeRef.current?.focus();
+  }, [open]);
   return (
     <>
       {open && <button className="absolute inset-0 z-30 bg-black/65 lg:hidden" onClick={onClose} aria-label="Close navigation overlay" />}
-      <aside aria-label="Nexus navigation" className={`absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-r border-white/[0.07] bg-[#13141b] lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
+      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-r border-white/[0.07] bg-[#13141b] lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4">
           <Logo size={25} />
           <span className="flex-1 text-sm font-semibold tracking-tight">Nexus Gateway</span>
-          <button aria-label="Close navigation" onClick={onClose} className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 lg:hidden"><X size={19} /></button>
+          <button ref={closeRef} aria-label="Close navigation" onClick={onClose} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 lg:hidden"><X size={19} aria-hidden="true" /></button>
         </div>
         <div className="shrink-0 space-y-3 px-3 pt-4">
-          <button className={`${solidButton} w-full justify-center`} disabled={disabled} onClick={onNew}><Plus size={17} /> New conversation</button>
+          <button className={`${solidButton} w-full justify-center`} disabled={disabled} onClick={onNew}><Plus size={17} aria-hidden="true" /> New conversation</button>
           <nav aria-label="Workspace pages" className="space-y-0.5">
             {navigation.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => onNavigate(id)}
               aria-current={id === currentView ? "page" : undefined}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition ${
                 id === currentView ? "bg-indigo-500/15 text-indigo-100" : "text-zinc-300 hover:bg-white/[0.05]"
-              }`}><Icon size={16} /> {label}</button>)}
+              }`}><Icon size={16} aria-hidden="true" /> {label}</button>)}
           </nav>
         </div>
         <div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-white/[0.07] px-3 pt-3">
           <h2 className="px-1 text-xs font-medium text-zinc-400">Conversations</h2>
           <label className="relative mt-1 block shrink-0">
-            <Search size={15} className="pointer-events-none absolute left-2.5 top-4 text-zinc-500" />
+            <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-4 text-zinc-400" />
             <span className="sr-only">Search conversations</span>
             <input className={`${fieldClass} !py-2 pl-8`} type="search" maxLength={100} placeholder="Search conversations" value={query} onChange={(event) => onSearch(event.target.value)} />
           </label>
@@ -70,7 +78,7 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
             {threads.map((thread) => <li key={thread.id}>
               <button disabled={disabled} onClick={() => onThread(thread.id)} aria-current={thread.id === activeThread && currentView === "workspace" ? "true" : undefined}
                 className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-xs disabled:opacity-60 ${thread.id === activeThread && currentView === "workspace" ? "bg-white/[0.08] text-zinc-100" : "text-zinc-300 hover:bg-white/[0.05]"}`}>
-                {thread.pinned && <Pin size={13} className="mt-0.5 shrink-0 text-indigo-300" />}
+                {thread.pinned && <Pin size={13} aria-hidden="true" className="mt-0.5 shrink-0 text-indigo-300" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{thread.title}</span>
                   <span className="mt-0.5 block text-[11px] text-zinc-400">{timeLabel(thread.updated_at)}</span>
@@ -97,7 +105,7 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
                 <span className="mt-0.5 block truncate text-[11px] text-zinc-400">{account.email}</span>
               </span>
             </button>
-            <button title="Sign out" aria-label="Sign out" onClick={onSignOut} className="rounded-lg p-2 text-zinc-400 hover:bg-white/[0.05] hover:text-white"><LogOut size={17} /></button>
+            <button title="Sign out" aria-label="Sign out" onClick={onSignOut} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.05] hover:text-white"><LogOut size={17} aria-hidden="true" /></button>
           </div>
         </div>
       </aside>

@@ -105,7 +105,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
             {action === "signin" ? "Continue to your workspace." : action === "signup" ? "Verify your email before signing in." : action === "verify" ? "Enter the 6-digit code sent to your email. The verification link in the same email also works." : "We’ll send a password reset link to your email."}
           </p>
           <div className="mt-5 space-y-3">
-            {error && <Notice tone="error">{error}</Notice>}
+            {error && <Notice tone="error" id="login-error">{error}</Notice>}
             {message && <Notice tone="success">{message}</Notice>}
             {!error && !message && notice && <Notice>{notice}</Notice>}
           </div>
@@ -114,16 +114,16 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
               <input className={fieldClass} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
             </label>}
             <label className="block text-sm text-zinc-300">Email address
-              <input className={fieldClass} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} placeholder={local ? "student@example.test" : "you@example.com"} />
+              <input className={fieldClass} type="email" autoComplete="email" aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} placeholder={local ? "student@example.test" : "you@example.com"} />
             </label>
             {action === "verify" && <label className="block text-sm text-zinc-300">6-digit code
               <input className={`${fieldClass} tracking-[0.35em]`} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} placeholder="123456" />
             </label>}
             {(action === "signin" || action === "signup") && <label className="block text-sm text-zinc-300">Password
               <span className="relative block">
-                <input className={`${fieldClass} pr-11`} type={visible ? "text" : "password"} autoComplete={action === "signup" ? "new-password" : "current-password"} value={password}
+                <input className={`${fieldClass} pr-11`} type={visible ? "text" : "password"} autoComplete={action === "signup" ? "new-password" : "current-password"} aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} value={password}
                   required minLength={action === "signup" ? 12 : undefined} maxLength={128} onChange={(event) => setPassword(event.target.value)} />
-                <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)} className="absolute inset-y-0 right-0 mt-1.5 flex items-center px-3 text-zinc-400 hover:text-white">
+                <button type="button" aria-label={visible ? "Hide password" : "Show password"} onClick={() => setVisible(!visible)} className="absolute inset-y-0 right-0 mt-1.5 flex min-w-11 items-center justify-center px-3 text-zinc-400 hover:text-white">
                   {visible ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </span>
