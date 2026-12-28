@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { Intent } from "../types";
 import { isLoopback, localMode } from "./settings";
 import { modelCallsPerDay, registryVersion } from "./routing";
+import { ProviderFailure } from "./provider-recovery";
+export { ProviderFailure };
 
 const approvedModels = {
   "gemma4:e4b": "c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb",
@@ -143,12 +145,6 @@ export function hasConfiguredModel(allowRemote: boolean) {
 export function remoteProviderKey() {
   const adapter = profiles().find(({ entry }) => entry.environment === "external")?.adapter;
   return adapter ? createHash("sha256").update(adapter.base.href).update(":").update(adapter.digest).digest("hex") : null;
-}
-
-export class ProviderFailure extends Error {
-  constructor(readonly category: "format" | "unavailable" | "timed-out" | "consent") {
-    super("The configured model did not finish this task.");
-  }
 }
 
 function parseCode(content: string): CodeOutput {
