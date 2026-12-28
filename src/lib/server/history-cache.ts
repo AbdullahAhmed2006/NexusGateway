@@ -6,7 +6,7 @@ import {
   summarizeCacheLatency,
   type CacheLatencyStats,
 } from "./cache-latency.ts";
-import { localMode } from "./settings";
+import { localMode } from "./settings.ts";
 
 type CacheEntry = { revision: number; turns: Turn[]; expires: number };
 
