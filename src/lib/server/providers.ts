@@ -1,10 +1,18 @@
 import { createHash } from "node:crypto";
 import type { Intent } from "../types";
-import { isLoopback, localMode } from "./settings";
-import { modelCallsPerDay, registryVersion } from "./routing";
-import { ProviderFailure } from "./provider-recovery";
-import { chooseCodeProvider } from "./provider-selection";
+import { isLoopback, localMode } from "./settings.ts";
+import { modelCallsPerDay, registryVersion } from "./routing.ts";
+import { ProviderFailure } from "./provider-recovery.ts";
+import { chooseCodeProvider } from "./provider-selection.ts";
+import {
+  InMemoryUserQuota,
+  PoolHttpError,
+  ProviderPool,
+  providerRegistry,
+} from "./provider-pool.ts";
+import type { PoolProviderId, PoolSnapshot } from "./provider-pool.ts";
 export { ProviderFailure };
+export { PoolHttpError, PoolQuotaError, PoolQueueTimeoutError, PoolUnavailableError } from "./provider-pool.ts";
 
 const approvedModels = {
   "gemma4:e4b": "c6eb396dbd5992bbe3f5cdb947e8bbc0ee413d7c17e2beaae69f5d569cf982eb",
@@ -87,6 +95,46 @@ function profiles() {
   });
 }
 
+// IR-03 provider pool (Gemini/Groq/OpenRouter key lists). One pool per
+// server instance; with no NEXUS_*_KEYS configured it is inert and every
+// path below behaves exactly as before. The in-memory per-user quota is
+// a burst guard in front of the pool; the database daily model-call
+// allowance in chat.ts remains authoritative.
+let cachedPool: ProviderPool | null = null;
+
+export function getProviderPool(): ProviderPool {
+  cachedPool ??= new ProviderPool({ quotaChecker: new InMemoryUserQuota({ rpm: 20 }) });
+  return cachedPool;
+}
+
+export function poolConfigured() {
+  return getProviderPool().configured;
+}
+
+export function poolSnapshot(): PoolSnapshot {
+  return getProviderPool().snapshot();
+}
+
+export function providerPoolEntry(provider?: PoolProviderId, model?: string): ModelProfile {
+  const registryEntry = providerRegistry.find((entry) => entry.id === provider);
+  return {
+    id: registryEntry ? `pool-${registryEntry.id}` : "provider-pool",
+    version: registryVersion,
+    provider: registryEntry?.displayName ?? "Provider pool",
+    model: model ?? registryEntry?.model ?? "Multiple",
+    intents: ["code"],
+    status: registryEntry && getProviderPool().keyCountFor(registryEntry.id) > 0 ? "active" : "unconfigured",
+    environment: "external",
+    active: Boolean(registryEntry && getProviderPool().keyCountFor(registryEntry.id) > 0),
+    inputCharacters,
+    dailyCallLimit: modelCallsPerDay,
+    outputProtocol: "OpenAI-compatible chat completions with validated source objects",
+    billing: registryEntry ? `Owner-supplied API keys (${registryEntry.costTier})` : "Owner-supplied API keys",
+    reviewedAt: "2026-12-28",
+    kind: "model",
+  };
+}
+
 export function getModelRegistry(): ModelProfile[] {
   return [
     {
@@ -96,6 +144,7 @@ export function getModelRegistry(): ModelProfile[] {
       reviewedAt: "2026-12-09", kind: "index",
     },
     ...profiles().map(({ entry }) => entry),
+    ...providerRegistry.map((entry) => providerPoolEntry(entry.id)),
     {
       id: "nexus-local-preview", version: "1.0.0", provider: "Nexus Gateway", model: "Curated examples",
       intents: ["code"], status: localMode ? "active" : "retired", environment: "local", active: localMode,
@@ -135,12 +184,26 @@ export async function selectCodeProvider(allowRemote: boolean, input: string, ex
 }
 
 export function hasConfiguredModel(allowRemote: boolean) {
-  return profiles().some(({ adapter }) => adapter && (allowRemote || adapter.entry.environment !== "external"));
+  if (profiles().some(({ adapter }) => adapter && (allowRemote || adapter.entry.environment !== "external"))) {
+    return true;
+  }
+  // Pool providers are external services: they count only with consent.
+  return allowRemote && poolConfigured();
 }
 
 export function remoteProviderKey() {
   const adapter = profiles().find(({ entry }) => entry.environment === "external")?.adapter;
-  return adapter ? createHash("sha256").update(adapter.base.href).update(":").update(adapter.digest).digest("hex") : null;
+  const ollamaKey = adapter
+    ? createHash("sha256").update(adapter.base.href).update(":").update(adapter.digest).digest("hex")
+    : null;
+  const poolFingerprint = getProviderPool().fingerprint();
+  // No pool keys: byte-identical to the previous consent binding, so
+  // existing external-Ollama consent is untouched. With pool keys, the
+  // binding covers the pool configuration too, so consent given for a
+  // different external destination set does not silently extend to it;
+  // the owner allows the new set explicitly.
+  if (!poolFingerprint) return ollamaKey;
+  return createHash("sha256").update(ollamaKey ?? "").update(":").update(poolFingerprint).digest("hex");
 }
 
 function parseCode(content: string): CodeOutput {
@@ -157,13 +220,17 @@ function parseCode(content: string): CodeOutput {
   }
 }
 
+function codeRules(repair: boolean) {
+  return "Answer with a JSON object containing summary, language and code. "
+    + "Use no Markdown fences. Return the source as text. Do not call tools or run commands."
+    + (repair ? " The earlier response was malformed. Conform to every JSON field and limit." : "");
+}
+
 export async function generateCode(adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void) {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new ProviderFailure("timed-out");
   const signal = AbortSignal.timeout(remaining);
-  const rules = "Answer with a JSON object containing summary, language and code. "
-    + "Use no Markdown fences. Return the source as text. Do not call tools or run commands."
-    + (repair ? " The earlier response was malformed. Conform to every JSON field and limit." : "");
+  const rules = codeRules(repair);
   try {
     onDispatch();
     const response = await fetch(new URL("api/chat", adapter.base), {
@@ -209,4 +276,119 @@ export async function generateCode(adapter: CodeProvider, input: string, repair:
     if (error instanceof ProviderFailure) throw error;
     throw new ProviderFailure(signal.aborted ? "timed-out" : "unavailable");
   }
+}
+
+function retryAfterMs(response: Response): number | undefined {
+  const raw = response.headers.get("retry-after");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 300_000);
+  const at = Date.parse(raw);
+  if (!Number.isNaN(at)) return Math.min(Math.max(at - Date.now(), 0), 300_000);
+  return undefined;
+}
+
+export type PoolCodeResult = {
+  output: CodeOutput;
+  entry: ModelProfile;
+  maskedKeyId: string;
+  attempts: number;
+};
+
+/**
+ * IR-03 dispatch through the provider pool. Callers must already hold
+ * external-provider consent; `beforeDispatch` re-checks it before every
+ * attempt (including retries) and may throw ProviderFailure("consent").
+ * Key values go only into the Authorization header of the provider
+ * request: they are never logged or included in errors.
+ */
+export async function generateCodeViaPool(options: {
+  userId: string;
+  input: string;
+  repair: boolean;
+  deadline: number;
+  maxAttempts: number;
+  onDispatch: () => void;
+  beforeDispatch: () => Promise<void>;
+}): Promise<PoolCodeResult> {
+  const { userId, input, repair, deadline, maxAttempts, onDispatch, beforeDispatch } = options;
+  if (!codeInputFits(input)) throw new ProviderFailure("unavailable");
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new ProviderFailure("timed-out");
+  const result = await getProviderPool().execute(
+    {
+      userId,
+      capability: "code",
+      maxAttempts,
+      queueTimeoutMs: Math.max(0, Math.min(15_000, remaining - 1_000)),
+    },
+    async (lease) => {
+      await beforeDispatch();
+      const attemptRemaining = deadline - Date.now();
+      if (attemptRemaining <= 0) throw new ProviderFailure("timed-out");
+      onDispatch();
+      let response: Response;
+      try {
+        response = await fetch(`${lease.baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${lease.apiKey}`,
+          },
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(attemptRemaining),
+          body: JSON.stringify({
+            model: lease.model,
+            temperature: 0,
+            max_tokens: 1024,
+            messages: [
+              { role: "system", content: codeRules(repair) },
+              { role: "user", content: input },
+            ],
+          }),
+        });
+      } catch {
+        if (Date.now() >= deadline) throw new ProviderFailure("timed-out");
+        // Network failure before a response: pool falls back to next key.
+        throw new PoolHttpError(0);
+      }
+      if (!response.ok) {
+        const retryAfter = retryAfterMs(response);
+        await response.body?.cancel().catch(() => null);
+        throw new PoolHttpError(response.status, retryAfter);
+      }
+      if (Number(response.headers.get("content-length") ?? 0) > 512_000) {
+        await response.body?.cancel().catch(() => null);
+        throw new ProviderFailure("format");
+      }
+      let data: {
+        choices?: { message?: { content?: unknown } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      };
+      try {
+        data = await response.json();
+      } catch {
+        throw new ProviderFailure("format");
+      }
+      const content = data.choices?.[0]?.message?.content;
+      if (typeof content !== "string" || content.length > 20_000) throw new ProviderFailure("format");
+      return {
+        value: parseCode(content),
+        tokens: data.usage
+          ? {
+              prompt: data.usage.prompt_tokens,
+              completion: data.usage.completion_tokens,
+              total: data.usage.total_tokens,
+            }
+          : undefined,
+      };
+    },
+  );
+  return {
+    output: result.value,
+    entry: providerPoolEntry(result.provider, result.model),
+    maskedKeyId: result.maskedKeyId,
+    attempts: result.attempts,
+  };
 }

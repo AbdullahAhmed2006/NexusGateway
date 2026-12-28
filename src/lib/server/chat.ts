@@ -9,7 +9,19 @@ import type { Sql } from "./db";
 import { HttpError } from "./http";
 import { recordTurnMemory } from "./memory";
 import { modelCallsPerDay, permitsRemote, readRoutingPreference } from "./provider-policy";
-import { codeInputFits, generateCode, hasConfiguredModel, ProviderFailure, selectCodeProvider } from "./providers";
+import {
+  codeInputFits,
+  generateCode,
+  generateCodeViaPool,
+  hasConfiguredModel,
+  poolConfigured,
+  PoolHttpError,
+  PoolQuotaError,
+  PoolQueueTimeoutError,
+  providerPoolEntry,
+  ProviderFailure,
+  selectCodeProvider,
+} from "./providers";
 import { runProviderRecovery } from "./provider-recovery";
 import type { CodeProvider } from "./providers";
 import { emptyTrace, planPrompt, registryVersion, renderLocalExample, validatePlan } from "./routing";
@@ -122,7 +134,11 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
 
     const preference = await readRoutingPreference(sql, ownerId);
     const codeTasks = plan.filter(({ task, input }) => task.intent === "code" && codeInputFits(input)).length;
-    const modelCalls = hasConfiguredModel(preference.allow_remote) ? codeTasks * 2 : 0;
+    // Reserve per code task: initial attempt + one repair/fallback.
+    // With pool keys and external consent, one extra dispatch covers a
+    // 429/5xx retry on the next key (see produceCode dispatch budget).
+    const callsPerCodeTask = preference.allow_remote && poolConfigured() ? 3 : 2;
+    const modelCalls = hasConfiguredModel(preference.allow_remote) ? codeTasks * callsPerCodeTask : 0;
     if (modelCalls) {
       const [limit] = await sql.query<{ total: number }>(`
         SELECT coalesce(sum(model_calls), 0)::int AS total FROM nexus.turn_jobs
@@ -158,13 +174,99 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
   const { ownerId } = job;
   const { task, input } = step;
   const allowRemote = job.modelCalls > 0 && job.allowRemote && await permitsRemote(ownerId);
+  // Dispatch budget per code step matches the reservation in reserveTurn:
+  // 2 without the pool, 3 with pool keys and external consent.
+  const dispatchBudget = allowRemote && poolConfigured() ? 3 : 2;
+  let dispatched = 0;
+  const countedDispatch = () => { dispatched += 1; onDispatch(); };
+
+  // IR-03: the pool is an external fallback/primary only under the same
+  // explicit external-provider consent as external Ollama, re-checked
+  // before every attempt. On-premises Ollama keeps priority, so existing
+  // behaviour is unchanged whenever it answers.
+  const tryPool = async (repair: boolean, repairRetried = false): Promise<{
+    entry: ReturnType<typeof providerPoolEntry>;
+    result: TaskResult;
+    status: "complete" | "blocked" | "failed";
+    detail: string;
+  } | null> => {
+    if (!allowRemote || !poolConfigured() || dispatched >= dispatchBudget) return null;
+    try {
+      const pooled = await generateCodeViaPool({
+        userId: ownerId,
+        input,
+        repair,
+        deadline,
+        maxAttempts: dispatchBudget - dispatched,
+        onDispatch: countedDispatch,
+        beforeDispatch: async () => {
+          if (!await permitsRemote(ownerId)) throw new ProviderFailure("consent");
+        },
+      });
+      const result: TaskResult = { taskId: task.id, intent: task.intent, kind: "code", ...pooled.output };
+      const detail = `Validated source returned by ${pooled.entry.provider} via the provider pool (key ${pooled.maskedKeyId})`;
+      return { entry: pooled.entry, result, status: "complete" as const, detail };
+    } catch (error) {
+      const entry = providerPoolEntry();
+      if (error instanceof PoolQuotaError) {
+        return {
+          entry,
+          result: notice(step, error.reason),
+          status: "blocked" as const,
+          detail: "Per-user provider quota reached",
+        };
+      }
+      if (error instanceof PoolQueueTimeoutError) {
+        const detail = "All configured model providers are busy";
+        return {
+          entry,
+          result: notice(step, detail + " and the queue wait timed out. Edit the prompt to start a new model request."),
+          status: "failed" as const,
+          detail,
+        };
+      }
+      if (error instanceof PoolHttpError) {
+        const detail = error.status === 429
+          ? "Configured model providers are rate limited"
+          : "Configured model providers became unavailable";
+        return {
+          entry,
+          result: notice(step, detail + ". Edit the prompt to start a new model request."),
+          status: "failed" as const,
+          detail,
+        };
+      }
+      if (error instanceof ProviderFailure) {
+        // One format-repair retry, mirroring the Ollama recovery path,
+        // when the dispatch budget still allows it.
+        if (error.category === "format" && !repair && !repairRetried && dispatched < dispatchBudget) {
+          return tryPool(true, true);
+        }
+        const details: Record<ProviderFailure["category"], string> = {
+          "timed-out": "Model time limit reached",
+          format: "Model output could not be validated",
+          consent: "External model permission was withdrawn",
+          unavailable: "Selected model service became unavailable",
+        };
+        const detail = details[error.category];
+        return {
+          entry,
+          result: notice(step, detail + ". Edit the prompt to start a new model request."),
+          status: error.category === "consent" ? "blocked" as const : "failed" as const,
+          detail,
+        };
+      }
+      throw error;
+    }
+  };
+
   let adapter: CodeProvider | null = job.modelCalls > 0 ? await selectCodeProvider(allowRemote, input) : null;
-  if (!adapter) return null;
+  if (!adapter) return tryPool(false);
 
   const recovery = await runProviderRecovery({
     initial: adapter,
     deadline,
-    attempt: (candidate, repair) => dispatchCode(ownerId, candidate, input, repair, deadline, onDispatch),
+    attempt: (candidate, repair) => dispatchCode(ownerId, candidate, input, repair, deadline, countedDispatch),
     canFallback: async () => allowRemote && await permitsRemote(ownerId),
     selectFallback: (candidate) => selectCodeProvider(true, input, candidate.entry.id),
   });
@@ -175,6 +277,12 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
     return { entry: adapter.entry, result, status: "complete" as const, detail };
   }
   const failure = recovery.failure;
+  // Consent withdrawal and deadline expiry do not fall through to the
+  // pool; unavailable/format failures may, within the dispatch budget.
+  if (failure === "unavailable" || failure === "format") {
+    const pooled = await tryPool(failure === "format");
+    if (pooled) return pooled;
+  }
 
   const details: Record<ProviderFailure["category"], string> = {
     "timed-out": "Model time limit reached",
@@ -240,7 +348,9 @@ async function produce(job: Reservation, onDispatch: () => void) {
           profile = `${entry.id}@${entry.version}`;
           status = generated.status;
           result = generated.result;
-          detail = entry.environment === "external" ? `External fallback. ${generated.detail}` : generated.detail;
+          detail = entry.environment === "external" && !entry.id.startsWith("pool-") && entry.id !== "provider-pool"
+            ? `External fallback. ${generated.detail}`
+            : generated.detail;
         } else if (localMode && !hasConfiguredModel(job.allowRemote)) {
           status = "preview";
           detail = "Selected a local language example";
