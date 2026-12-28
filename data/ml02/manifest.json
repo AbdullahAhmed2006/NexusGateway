@@ -1,0 +1,82 @@
+{
+  "seed": 20261228,
+  "source": "synthetic-pilot",
+  "counts": {
+    "train": 488,
+    "dev": 105,
+    "test": 107
+  },
+  "hashes": {
+    "train": "52323d2fae39ece6a949f03ea5a804984a718b9cb4341148de4bb5123d380c63",
+    "dev": "ebb91ad5fe466d57c56f744afc620c571b9f8b09eb194ee6c1fd43171ad0a87e",
+    "test": "06c589ad96622bc18345ccdaa3385ee9738d6beff28810d55c3cdf69b43a1620"
+  },
+  "distribution": {
+    "train": {
+      "code": 72,
+      "document": 71,
+      "search": 69,
+      "media": 68,
+      "voice": 69,
+      "chat": 69,
+      "ambiguous/clarify": 70
+    },
+    "dev": {
+      "code": 14,
+      "document": 14,
+      "search": 17,
+      "media": 13,
+      "voice": 14,
+      "chat": 18,
+      "ambiguous/clarify": 15
+    },
+    "test": {
+      "code": 14,
+      "document": 15,
+      "search": 14,
+      "media": 19,
+      "voice": 17,
+      "chat": 13,
+      "ambiguous/clarify": 15
+    }
+  },
+  "baselines": {
+    "rules": {
+      "accuracy": 0.9532710280373832,
+      "correct": 102,
+      "total": 107,
+      "confusion": {
+        "code": {
+          "code": 14
+        },
+        "document": {
+          "document": 10,
+          "chat": 5
+        },
+        "search": {
+          "search": 14
+        },
+        "media": {
+          "media": 19
+        },
+        "voice": {
+          "voice": 17
+        },
+        "chat": {
+          "chat": 13
+        },
+        "ambiguous/clarify": {
+          "ambiguous/clarify": 15
+        }
+      }
+    },
+    "majority": {
+      "label": "code",
+      "accuracy": 0.1308411214953271,
+      "correct": 14,
+      "total": 107
+    }
+  },
+  "frozen_test": true,
+  "note": "Synthetic/pilot pipeline; rerun unchanged on full reviewed ML-01 dataset."
+}

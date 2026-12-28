@@ -1,0 +1,3 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {synthetic,split,evaluate,predict} from '../scripts/ml02-pipeline.mjs';
+test('ML-02 grouped split has no group leakage',()=>{const p=split(synthetic(700));const sets=Object.values(p).map(rows=>new Set(rows.map(r=>r.group)));for(let i=0;i<3;i++)for(let j=i+1;j<3;j++)for(const g of sets[i])assert.equal(sets[j].has(g),false);assert.ok(p.train.length>p.dev.length&&p.test.length>0);for(const rows of Object.values(p))assert.equal(new Set(rows.map(r=>r.label)).size,7)});
+test('ML-02 rules baseline evaluates',()=>{assert.equal(predict('debug this python function'),'code');const e=evaluate(split(synthetic(210)).test);assert.ok(e.accuracy>=0&&e.total>0)});
