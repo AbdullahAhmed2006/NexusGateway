@@ -6,11 +6,25 @@ import { secondaryButton, solidButton } from "../lib/ui";
 import { Notice } from "./Notice";
 
 type Preference = { allow_remote: boolean; updated_at: string | null };
+type TokenUsage = {
+  available: boolean;
+  windowHours: 24;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  measuredDispatches: number | null;
+  unknownDispatches: number | null;
+  budgetTokens: number;
+  ratio: number | null;
+  warning: boolean;
+  byModel: { providerProfile: string; model: string; inputTokens: number; outputTokens: number; totalTokens: number; measuredDispatches: number; unknownDispatches: number }[];
+};
 type RoutingSettings = {
   preference: Preference;
   providers: { id: string; environment: string; provider: string; active: boolean }[];
   callsReserved: number;
   dailyLimit: number;
+  tokenUsage?: TokenUsage;
 };
 
 export function ProviderPreference() {
@@ -46,6 +60,7 @@ export function ProviderPreference() {
       {settings && <div className="space-y-2 text-sm text-zinc-300">
         <p>{allowed ? "External coding provider allowed" : "On-premises only"}{settings.preference.updated_at ? ` · ${dateLabel(settings.preference.updated_at)}` : ""}</p>
         <p>{settings.callsReserved} of {settings.dailyLimit} model calls used or reserved in the last 24 hours.</p>
+        <TokenUsagePanel usage={settings.tokenUsage} />
       </div>}
       {remoteAvailable || allowed ? (
         <button className={allowed ? secondaryButton : solidButton} disabled={saving} onClick={() => void save(!allowed)}>
@@ -53,5 +68,35 @@ export function ProviderPreference() {
         </button>
       ) : settings && <p className="text-xs text-zinc-400">No external model service is configured.</p>}
     </section>
+  );
+}
+
+function TokenUsagePanel({ usage }: { usage?: TokenUsage }) {
+  if (!usage || !usage.available || usage.totalTokens === null) {
+    return <p className="text-xs text-zinc-400">Token usage tracking is not available on this deployment yet.</p>;
+  }
+  const pct = usage.ratio === null ? null : Math.min(100, Math.round(usage.ratio * 100));
+  return (
+    <div className="space-y-1.5">
+      <p>
+        {usage.totalTokens.toLocaleString()} measured tokens in the last 24 hours
+        {" "}({(usage.inputTokens ?? 0).toLocaleString()} input · {(usage.outputTokens ?? 0).toLocaleString()} output)
+        {" "}of {usage.budgetTokens.toLocaleString()} daily token budget{pct === null ? "" : ` (${pct}%)`}.
+      </p>
+      {pct !== null && (
+        <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800/60" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Daily token budget used">
+          <div className={`h-full rounded-full ${usage.warning ? "bg-amber-500" : "bg-indigo-500"}`} style={{ width: `${pct}%` }} />
+        </div>
+      )}
+      {usage.warning && <p className="text-amber-400">Warning: token usage is at or above 80% of the daily budget.</p>}
+      {(usage.unknownDispatches ?? 0) > 0 && (
+        <p className="text-xs text-zinc-400">{usage.unknownDispatches} dispatch(es) had no token count reported by the provider; the total covers measured dispatches only.</p>
+      )}
+      {usage.byModel.map((entry) => (
+        <p key={`${entry.providerProfile}-${entry.model}`} className="text-xs text-zinc-400">
+          {entry.model} ({entry.providerProfile}): {entry.totalTokens.toLocaleString()} measured tokens
+        </p>
+      ))}
+    </div>
   );
 }

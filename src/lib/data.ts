@@ -1,4 +1,4 @@
-import type { Artifact, Kind, KindFilter, Plan, Range, View } from "./types";
+import type { Artifact, Kind, KindFilter, View } from "./types";
 
 export const NAV: { view: View; label: string }[] = [
   { view: "workspace", label: "Workspace" },
@@ -16,35 +16,6 @@ export const SUGGESTIONS = [
   "Write a rate limiter in Go and diagram it",
   "Draft a launch post with a cover image",
 ];
-
-export const PLANS: Record<
-  Plan,
-  { label: string; flashRpm: number; proRpm: number; rpd: number; tokens: number; agents: number; twoFa: boolean }
-> = {
-  free: { label: "Free", flashRpm: 15, proRpm: 2, rpd: 200, tokens: 1_000_000, agents: 2, twoFa: false },
-  pro: { label: "Pro", flashRpm: 120, proRpm: 30, rpd: 10_000, tokens: 50_000_000, agents: 8, twoFa: true },
-};
-
-export const MODEL_USAGE: Record<Range, { name: string; color: string; value: number }[]> = {
-  "24h": [
-    { name: "DeepSeek-V3", color: "bg-indigo-400", value: 64 },
-    { name: "Flash", color: "bg-zinc-400", value: 38 },
-    { name: "FLUX.1", color: "bg-violet-400", value: 31 },
-    { name: "Pro", color: "bg-zinc-600", value: 9 },
-  ],
-  "7d": [
-    { name: "DeepSeek-V3", color: "bg-indigo-400", value: 412 },
-    { name: "Flash", color: "bg-zinc-400", value: 260 },
-    { name: "FLUX.1", color: "bg-violet-400", value: 188 },
-    { name: "Pro", color: "bg-zinc-600", value: 57 },
-  ],
-  "30d": [
-    { name: "DeepSeek-V3", color: "bg-indigo-400", value: 1630 },
-    { name: "Flash", color: "bg-zinc-400", value: 1014 },
-    { name: "FLUX.1", color: "bg-violet-400", value: 742 },
-    { name: "Pro", color: "bg-zinc-600", value: 221 },
-  ],
-};
 
 export const INITIAL_ARTIFACTS: Artifact[] = [
   {
@@ -167,22 +138,6 @@ export const KB_FILES = [
   { name: "FinOps_Budget_Q4_Allocation.pdf", size: "3.8 MB", chunks: 2480, icon: "pdf" as const },
   { name: "Security_Audit_SOC2_Type2.pdf", size: "5.2 MB", chunks: 3120, icon: "shield" as const },
   { name: "API_Gateway_Specification.md", size: "140 KB", chunks: 560, icon: "code" as const },
-];
-
-// Per-model billing detail for the Settings & Usage view
-export const MODEL_CONSUMPTION = [
-  { name: "Claude 3.5 Sonnet", desc: "Reasoning & Synthesis", cost: 17.28, tokens: "2.4M tokens", barPct: 55, bar: "bg-indigo-500" },
-  { name: "DeepSeek-V3", desc: "Auto-Routed (82%)", cost: 5.10, tokens: "18.2M tokens", barPct: 20, bar: "bg-green-500" },
-  { name: "Gemini 1.5 Pro", desc: "Long-Context Vector Embeddings", cost: 42.35, tokens: "12.1M tokens", barPct: 68, bar: "bg-blue-500" },
-  { name: "FLUX.1 Schnell & Tavily Grounding", desc: "Search & Multimodal", cost: 12.70, tokens: "990 ops", barPct: 25, bar: "bg-zinc-500" },
-];
-
-// Available models for the model selector
-export const MODELS = [
-  { id: "claude-3-5", name: "Claude 3.5 Sonnet", badge: "Reasoning" },
-  { id: "deepseek-v3", name: "DeepSeek-V3", badge: "Code" },
-  { id: "gemini-1-5", name: "Gemini 1.5 Pro", badge: "Long-Context" },
-  { id: "flux-1", name: "FLUX.1 Schnell", badge: "Image" },
 ];
 
 // Updated workspace suggestions (FYP relevant)
