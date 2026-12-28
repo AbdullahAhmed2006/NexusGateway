@@ -5,13 +5,17 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { generateCode } from "../src/lib/server/providers.ts";
 import {
+  calibrationTokensPerChar,
+  createCalibratedTokenMonitor,
   dailyTokenBudget,
   defaultDailyTokenBudget,
   hasUsageTable,
   parseOllamaUsage,
+  readCalibratedTokenMonitor,
   readTokenUsage,
   recordUsageEvents,
 } from "../src/lib/server/token-usage.ts";
+import { defaultTokenBudget, defaultTokenMonitor, maybeDistill } from "../src/lib/server/memory.ts";
 
 test("SM-04 parseOllamaUsage accepts only whole measured counts", () => {
   assert.deepEqual(
@@ -239,4 +243,82 @@ test("SM-04 Slice 2 readTokenUsage is unavailable, not fake zero, before migrati
   assert.equal(summary.ratio, null);
   assert.equal(summary.warning, false);
   assert.deepEqual(summary.byModel, []);
+});
+
+test("SM-04 Slice 4 calibration needs enough measured data in a sane range", () => {
+  assert.equal(calibrationTokensPerChar(
+    { measuredDispatches: 5, inputTokens: 1000, inputChars: 2000 }), 0.5);
+  // Too few dispatches, too few chars, or an implausible ratio: no calibration.
+  assert.equal(calibrationTokensPerChar(
+    { measuredDispatches: 4, inputTokens: 1000, inputChars: 2000 }), null);
+  assert.equal(calibrationTokensPerChar(
+    { measuredDispatches: 9, inputTokens: 100, inputChars: 999 }), null);
+  assert.equal(calibrationTokensPerChar(
+    { measuredDispatches: 9, inputTokens: 10, inputChars: 2000 }), null);
+  assert.equal(calibrationTokensPerChar(
+    { measuredDispatches: 9, inputTokens: 5000, inputChars: 2000 }), null);
+  assert.equal(calibrationTokensPerChar(
+    { measuredDispatches: 0, inputTokens: 0, inputChars: 0 }), null);
+});
+
+test("SM-04 Slice 4 calibrated monitor keeps the interface and falls back honestly", () => {
+  const calibrated = createCalibratedTokenMonitor({ tokensPerChar: 0.5 });
+  assert.equal(calibrated.budget, defaultTokenBudget);
+  assert.equal(calibrated.estimate("x".repeat(100)), 50);
+  assert.equal(calibrated.estimate(""), 0);
+
+  // No measured ratio: the exact default chars/4 monitor, not a guess.
+  assert.equal(createCalibratedTokenMonitor({ tokensPerChar: null }), defaultTokenMonitor);
+  assert.equal(createCalibratedTokenMonitor({ tokensPerChar: 5 }), defaultTokenMonitor);
+  const customBudget = createCalibratedTokenMonitor({ budget: 1000, tokensPerChar: null });
+  assert.equal(customBudget.budget, 1000);
+  assert.equal(customBudget.estimate("x".repeat(100)), 25);
+});
+
+test("SM-04 Slice 4 calibrated estimate drives the 80% distillation trigger", () => {
+  const turns = [{ role: "user", text: "word ".repeat(3000), requestId: "r1" }];
+  // chars/4: 15000/4 = 3750 of 8000, below the trigger.
+  assert.equal(maybeDistill(null, turns, []).triggered, false);
+  // Calibrated at 0.5 tokens/char: 7500 of 8000, past 80%.
+  const calibrated = createCalibratedTokenMonitor({ tokensPerChar: 0.5 });
+  const result = maybeDistill(null, turns, [], calibrated);
+  assert.equal(result.estimatedTokens, 7500);
+  assert.equal(result.triggered, true);
+});
+
+test("SM-04 Slice 4 monitor calibrates from measured events, owner-scoped", async () => {
+  const pg = await usageDatabase();
+  const ownerA = randomUUID();
+  const ownerB = randomUUID();
+  const threadA = randomUUID();
+  await pg.query("INSERT INTO nexus.accounts (id, email) VALUES ($1, $2), ($3, $4)",
+    [ownerA, "a@example.test", ownerB, "b@example.test"]);
+  await pg.query("INSERT INTO nexus.threads (id, owner_id, title) VALUES ($1, $2, 'Usage')",
+    [threadA, ownerA]);
+
+  // Thin data first: honest chars/4 fallback.
+  const thin = await asOwner(pg, ownerA, (sql) => readCalibratedTokenMonitor(sql, ownerA));
+  assert.equal(thin, defaultTokenMonitor);
+
+  // 5 measured dispatches, 200 input tokens per 400 chars = 0.5 tokens/char.
+  for (let index = 0; index < 5; index++) {
+    const measured = event(0, {
+      usage: { inputTokens: 200, outputTokens: 20, totalTokens: 220, source: "ollama", measured: true },
+    });
+    await asOwner(pg, ownerA, (sql) =>
+      recordUsageEvents(sql, ownerA, threadA, randomUUID(), [measured]));
+  }
+  const calibrated = await asOwner(pg, ownerA, (sql) => readCalibratedTokenMonitor(sql, ownerA));
+  assert.equal(calibrated.budget, defaultTokenBudget);
+  assert.equal(calibrated.estimate("x".repeat(100)), 50);
+
+  // Another owner has no measured data and keeps the fallback.
+  const theirs = await asOwner(pg, ownerB, (sql) => readCalibratedTokenMonitor(sql, ownerB));
+  assert.equal(theirs, defaultTokenMonitor);
+});
+
+test("SM-04 Slice 4 monitor is the default before the hosted migration", async () => {
+  const pg = await usageDatabase(false);
+  const sql = { query: async (text, params) => (await pg.query(text, params)).rows };
+  assert.equal(await readCalibratedTokenMonitor(sql, randomUUID()), defaultTokenMonitor);
 });
