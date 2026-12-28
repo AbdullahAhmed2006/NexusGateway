@@ -5,9 +5,11 @@ import type { FormEvent } from "react";
 import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
 import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
+import { VoiceCapture } from "../components/VoiceCapture";
 import { WorkspaceInspector } from "../components/WorkspaceInspector";
 import { api, downloadText, errorMessage } from "../lib/client";
 import { revisionLabel } from "../lib/prompt-revisions";
+import { appendTranscript } from "../lib/voice-capture";
 import type { CitationPreview, Intent, RouteTrace, Thread, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
@@ -227,11 +229,17 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
               rows={2} maxLength={12000} onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
               }} />
-            <div className="flex items-center justify-between gap-2 border-t border-white/[0.07] px-3 py-2">
-              <select aria-label="Routing intent" value={intent} onChange={(event) => setIntent(event.target.value as Intent | "auto")}
-                className="max-w-[65%] rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
-                <option value="auto">Auto-route</option><option value="code">Code</option><option value="document">Document</option><option value="search">Web research</option><option value="media">Media</option>
-              </select>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-3 py-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <select aria-label="Routing intent" value={intent} onChange={(event) => setIntent(event.target.value as Intent | "auto")}
+                  className="max-w-[65%] rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
+                  <option value="auto">Auto-route</option><option value="code">Code</option><option value="document">Document</option><option value="search">Web research</option><option value="media">Media</option>
+                </select>
+                <VoiceCapture disabled={busy || loading} onTranscript={(text) => {
+                  setPrompt((current) => appendTranscript(current, text).slice(0, 12000));
+                  textarea.current?.focus();
+                }} />
+              </div>
               {busy ? <button className={secondaryButton} type="button" onClick={onCancel}><CircleStop size={16} /> Stop</button>
                 : <button className={solidButton} disabled={!prompt.trim() || loading} type="submit"><ArrowUp size={16} /> Send</button>}
             </div>
