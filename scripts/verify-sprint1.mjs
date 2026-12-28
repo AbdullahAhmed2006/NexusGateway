@@ -374,6 +374,31 @@ await test("IR-07 and IR-08 oversized plan rejection and clarification without m
   assert.equal((await call("/api/routing-preferences", { client: b })).callsReserved, limit);
 });
 
+await test("SM-07 fact correction and approval is owner-scoped", async () => {
+  await call("/api/memory/facts", { status: 401 });
+  await run("We decided SCRUM-80 must keep the Rs 149 discount exact.", randomUUID(), b);
+  const mine = await call("/api/memory/facts", { client: b });
+  assert.equal(mine.available, true);
+  const discount = mine.facts.find((fact) => fact.value === "Rs 149");
+  assert.ok(discount, "extracted fact listed for owner");
+  const other = { cookie: "" };
+  const otherEmail = "verification-" + randomUUID() + "@example.test";
+  await post("/api/auth/verify", await signUp(otherEmail));
+  await login(otherEmail, password, other);
+  assert.ok(!(await call("/api/memory/facts", { client: other })).facts
+    .some((fact) => fact.factId === discount.factId));
+  await post("/api/memory/facts", { factId: discount.factId, action: "approve" }, other, 404);
+  await post("/api/memory/facts",
+    { factId: discount.factId, action: "correct", value: 'password is "hunter2abc"' }, b, 400);
+  const corrected = await post("/api/memory/facts",
+    { factId: discount.factId, action: "correct", value: "Rs 199" }, b);
+  assert.equal(corrected.fact.supersedesFactId, discount.factId);
+  const after = await call("/api/memory/facts", { client: b });
+  assert.equal(after.facts.find((fact) => fact.factId === discount.factId).status, "corrected");
+  assert.ok(after.facts.some((fact) => fact.value === "Rs 199" && fact.status === "approved"));
+  await post("/api/memory/facts", { factId: discount.factId, action: "reject" }, b, 409);
+});
+
 if (process.env.NEXUS_VERIFY_MODEL === "1") {
   await test("IR-04, IR-05, IR-06 and UI-06 real Ollama code, ordered results and single persisted run", async () => {
     const prompt = "Write a short Python function named square that returns the square of an integer.";

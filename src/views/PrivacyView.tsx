@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { FileCheck2, ScanSearch, ShieldCheck } from "lucide-react";
 import { Notice } from "../components/Notice";
+import { MemoryFacts } from "../components/MemoryFacts";
 import { ProviderPreference } from "../components/ProviderPreference";
 import { api, dateLabel, errorMessage, json } from "../lib/client";
 import type { ConsentEvent, ConsentPurpose, View } from "../lib/types";
@@ -64,6 +65,7 @@ export function PrivacyView({ onNavigate }: { onNavigate: (view: View) => void }
             </section>
           );
         })}
+        <MemoryFacts />
         <ProviderPreference />
         <section className="space-y-3 rounded-xl border border-white/[0.08] bg-surface p-4">
           <h3 className="font-medium">Content rights</h3>

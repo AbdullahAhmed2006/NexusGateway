@@ -347,15 +347,28 @@ export function renderMemoryContext(
   const superseded = new Set(
     facts.map((fact) => fact.supersedesFactId).filter((id): id is string => Boolean(id)),
   );
+  // SM-07: a corrected/rejected value must not leak back through a
+  // longer fact (e.g. a decision sentence quoting the old value).
+  const deadValues = facts
+    .filter((fact) => fact.status === "rejected" || superseded.has(fact.factId)
+      || (fact.status === "corrected" && !fact.supersedesFactId))
+    .map((fact) => fact.value)
+    .filter((value) => value.length >= 3);
+  const carriesDeadValue = (text: string) =>
+    deadValues.some((value) => text.includes(value));
   const live = facts.filter(
-    (fact) => fact.status !== "rejected" && !superseded.has(fact.factId)
+    (fact) => fact.status !== "rejected"
+      && !(fact.status === "corrected" && !fact.supersedesFactId)
+      && !superseded.has(fact.factId)
+      && (Boolean(fact.supersedesFactId) || !carriesDeadValue(fact.value))
       && isSafeMemoryText(fact.value) && !hasSecretContext(fact.sourceExcerpt),
   );
   const lines: string[] = [];
-  if (state?.summary && isSafeMemoryText(state.summary)) {
+  if (state?.summary && isSafeMemoryText(state.summary) && !carriesDeadValue(state.summary)) {
     lines.push(`Thread summary: ${state.summary}`);
   }
-  const safeDecisions = (state?.decisions ?? []).filter(isSafeMemoryText);
+  const safeDecisions = (state?.decisions ?? [])
+    .filter((decision) => isSafeMemoryText(decision) && !carriesDeadValue(decision));
   if (safeDecisions.length) lines.push(`Decisions: ${safeDecisions.join(" | ")}`);
   if (live.length) {
     lines.push(
@@ -470,6 +483,110 @@ export async function setFactStatus(
     `, [ownerId, supersededByFactId, factIdToUpdate]);
   }
   return rows.length > 0;
+}
+
+/**
+ * SM-07 fact correction and approval (SCRUM-80).
+ *
+ * The account owner reviews Tier 1 facts extracted from their threads:
+ * approve keeps a fact, reject removes it from rendered memory context,
+ * and correct replaces it with an owner-supplied value. A correction is
+ * a new fact (status `approved`, extractor `user-correction-v1`) whose
+ * `supersedesFactId` points at the original; the original is marked
+ * `corrected` and kept for provenance, never edited in place. Corrected
+ * and rejected facts are terminal. Corrections pass the same
+ * secret-context filter as extraction, so a password or token can never
+ * be stored through the review flow either.
+ */
+export const correctionExtractorVersion = "user-correction-v1";
+export type FactReviewAction = "approve" | "reject" | "correct";
+export type FactReviewResult =
+  | { ok: true; fact: ExactFact }
+  | { ok: false; reason: "not-found" | "terminal" | "invalid-value" | "unchanged" };
+
+const factColumns = `fact_id, owner_id, thread_id, kind, value, source_request_id,
+  source_role, source_excerpt, start_offset, end_offset, status,
+  supersedes_fact_id, extractor_version`;
+
+/** Owner-scoped fact list across threads, newest first. */
+export async function listOwnerFacts(
+  sql: Sql,
+  ownerId: string,
+  limit = 100,
+): Promise<ExactFact[]> {
+  const rows = await sql.query<FactRow>(`
+    SELECT ${factColumns} FROM nexus.memory_facts
+    WHERE owner_id = $1 ORDER BY created_at DESC, fact_id LIMIT $2
+  `, [ownerId, Math.min(Math.max(limit, 1), 200)]);
+  return rows.map(rowToFact);
+}
+
+async function findOwnerFact(sql: Sql, ownerId: string, id: string): Promise<ExactFact | null> {
+  const rows = await sql.query<FactRow>(`
+    SELECT ${factColumns} FROM nexus.memory_facts WHERE owner_id = $1 AND fact_id = $2
+  `, [ownerId, id]);
+  return rows[0] ? rowToFact(rows[0]) : null;
+}
+
+/** Apply one SM-07 review action to an owner's fact. */
+export async function reviewFact(
+  sql: Sql,
+  ownerId: string,
+  factIdToReview: string,
+  action: FactReviewAction,
+  correctedValue?: string,
+): Promise<FactReviewResult> {
+  const fact = await findOwnerFact(sql, ownerId, factIdToReview);
+  if (!fact) return { ok: false, reason: "not-found" };
+  if (fact.status === "corrected" || fact.status === "rejected") {
+    return { ok: false, reason: "terminal" };
+  }
+  if (action === "approve" || action === "reject") {
+    const status: FactStatus = action === "approve" ? "approved" : "rejected";
+    await setFactStatus(sql, ownerId, fact.factId, status);
+    return { ok: true, fact: { ...fact, status } };
+  }
+  const value = (correctedValue ?? "").trim();
+  if (!value || value.length > 300 || !isSafeMemoryText(value)) {
+    return { ok: false, reason: "invalid-value" };
+  }
+  if (value.toLowerCase() === fact.value.toLowerCase()) {
+    return { ok: false, reason: "unchanged" };
+  }
+  const corrected: ExactFact = {
+    factId: `fact-${createHash("sha256")
+      .update([ownerId, fact.threadId, fact.kind, value.toLowerCase(), fact.factId].join("\0"))
+      .digest("hex").slice(0, 24)}`,
+    ownerId,
+    threadId: fact.threadId,
+    kind: fact.kind,
+    value,
+    sourceRequestId: fact.sourceRequestId,
+    sourceRole: "user",
+    sourceExcerpt: "Corrected by the account owner during fact review.",
+    startOffset: 0,
+    endOffset: value.length,
+    status: "approved",
+    supersedesFactId: fact.factId,
+    extractorVersion: correctionExtractorVersion,
+  };
+  await sql.query(`
+    INSERT INTO nexus.memory_facts
+      (owner_id, thread_id, fact_id, kind, value, source_request_id,
+       source_role, source_excerpt, start_offset, end_offset, status,
+       supersedes_fact_id, extractor_version)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+    ON CONFLICT (owner_id, fact_id) DO UPDATE
+      SET status = 'approved', supersedes_fact_id = EXCLUDED.supersedes_fact_id,
+          updated_at = now()
+  `, [
+    corrected.ownerId, corrected.threadId, corrected.factId, corrected.kind,
+    corrected.value, corrected.sourceRequestId, corrected.sourceRole,
+    corrected.sourceExcerpt, corrected.startOffset, corrected.endOffset,
+    corrected.status, corrected.supersedesFactId, corrected.extractorVersion,
+  ]);
+  await setFactStatus(sql, ownerId, fact.factId, "corrected");
+  return { ok: true, fact: corrected };
 }
 
 export type RecordMemoryResult = {

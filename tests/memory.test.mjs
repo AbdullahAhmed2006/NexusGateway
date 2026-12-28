@@ -7,10 +7,12 @@ import {
   distillThread,
   extractExactFacts,
   hasMemoryTables,
+  listOwnerFacts,
   loadThreadMemory,
   maybeDistill,
   recordTurnMemory,
   renderMemoryContext,
+  reviewFact,
   setFactStatus,
 } from "../src/lib/server/memory.ts";
 
@@ -245,5 +247,80 @@ test("SM-02/SM-03 storage is owner-scoped and distils past the trigger", async (
   );
   const after = await asOwner(pg, ownerA, (sql) => loadThreadMemory(sql, ownerA, threadA));
   assert.equal(after.facts.find((fact) => fact.factId === factId).status, "approved");
+  await pg.close();
+});
+
+test("SM-07 owner can approve, reject and correct facts with provenance", async () => {
+  const pg = await memoryDatabase();
+  const ownerA = randomUUID();
+  const ownerB = randomUUID();
+  const threadA = randomUUID();
+  const requestA = randomUUID();
+  await pg.query("INSERT INTO nexus.accounts (id, email) VALUES ($1, $2), ($3, $4)",
+    [ownerA, "sm07-a@example.test", ownerB, "sm07-b@example.test"]);
+  await pg.query("INSERT INTO nexus.threads (id, owner_id, title) VALUES ($1, $2, 'SM-07')",
+    [threadA, ownerA]);
+  await pg.query(
+    "INSERT INTO nexus.turns (owner_id, thread_id, request_id, prompt, answer, trace) VALUES ($1, $2, $3, $4, $5, '{}'::jsonb)",
+    [ownerA, threadA, requestA, turn1.text, "Recorded SCRUM-79."],
+  );
+  await asOwner(pg, ownerA, (sql) => recordTurnMemory(sql, {
+    ownerId: ownerA, threadId: threadA, requestId: requestA,
+    prompt: turn1.text, answer: "Recorded SCRUM-79.",
+  }));
+
+  const listed = await asOwner(pg, ownerA, (sql) => listOwnerFacts(sql, ownerA));
+  assert.ok(listed.length > 0);
+  assert.deepEqual(await asOwner(pg, ownerB, (sql) => listOwnerFacts(sql, ownerB)), []);
+
+  const discount = listed.find((fact) => fact.value === "Rs 149");
+  const date = listed.find((fact) => fact.value === "8 Jan 2027");
+  const ticket = listed.find((fact) => fact.value === "SCRUM-79");
+  assert.ok(discount && date && ticket);
+
+  // Another owner cannot review owner A's facts.
+  assert.deepEqual(
+    await asOwner(pg, ownerB, (sql) => reviewFact(sql, ownerB, ticket.factId, "approve")),
+    { ok: false, reason: "not-found" },
+  );
+
+  const approved = await asOwner(pg, ownerA, (sql) => reviewFact(sql, ownerA, ticket.factId, "approve"));
+  assert.equal(approved.ok, true);
+  assert.equal(approved.fact.status, "approved");
+
+  const rejected = await asOwner(pg, ownerA, (sql) => reviewFact(sql, ownerA, date.factId, "reject"));
+  assert.equal(rejected.fact.status, "rejected");
+  assert.deepEqual(
+    await asOwner(pg, ownerA, (sql) => reviewFact(sql, ownerA, date.factId, "approve")),
+    { ok: false, reason: "terminal" },
+  );
+
+  // Secret-context and unchanged corrections are refused, nothing stored.
+  assert.deepEqual(
+    await asOwner(pg, ownerA, (sql) => reviewFact(sql, ownerA, discount.factId, "correct", 'password is "hunter2abc"')),
+    { ok: false, reason: "invalid-value" },
+  );
+  assert.deepEqual(
+    await asOwner(pg, ownerA, (sql) => reviewFact(sql, ownerA, discount.factId, "correct", "Rs 149")),
+    { ok: false, reason: "unchanged" },
+  );
+
+  const corrected = await asOwner(pg, ownerA,
+    (sql) => reviewFact(sql, ownerA, discount.factId, "correct", "Rs 199"));
+  assert.equal(corrected.ok, true);
+  assert.equal(corrected.fact.value, "Rs 199");
+  assert.equal(corrected.fact.status, "approved");
+  assert.equal(corrected.fact.supersedesFactId, discount.factId);
+  assert.equal(corrected.fact.extractorVersion, "user-correction-v1");
+
+  const after = await asOwner(pg, ownerA, (sql) => listOwnerFacts(sql, ownerA));
+  assert.equal(after.find((fact) => fact.factId === discount.factId).status, "corrected");
+  assert.ok(!after.some((fact) => fact.value.includes("hunter2abc")));
+
+  // Rendered context uses the correction, not the original or rejected fact.
+  const context = renderMemoryContext(after, null);
+  assert.ok(context.includes("Rs 199"));
+  assert.ok(!context.includes("Rs 149"));
+  assert.ok(!context.includes("8 Jan 2027"));
   await pg.close();
 });
