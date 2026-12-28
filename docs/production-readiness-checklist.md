@@ -176,3 +176,5 @@ evidence until these boxes are checked on the deployed revision.
       frontend-only hosting was recorded as insufficient.
 - [ ] Exact FYP-I evaluation date/slot once the department shares it, then
       freeze the deployed revision and rehearse the demo on production.
+
+Deployment note 2026-12-28: Supabase project resumed; production sync triggered.
