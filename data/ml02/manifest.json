@@ -2,33 +2,80 @@
   "seed": 20261228,
   "source": "synthetic-pilot",
   "counts": {
-    "train": 492,
-    "dev": 107,
-    "test": 101
+    "train": 488,
+    "dev": 105,
+    "test": 107
   },
   "hashes": {
-    "train": "e6950f7ade6a38dc2513c949c36e88ea679619937055d42a42d1f0e3ef5e97c3",
-    "dev": "5b12ca93f76768d795833d845fcd001c27d900d634a4ab211bfe9839a001883f",
-    "test": "09ffd4784fab9af46b859b0610cfc04dbffd141f09f627e4d99cc03627753be7"
+    "train": "52323d2fae39ece6a949f03ea5a804984a718b9cb4341148de4bb5123d380c63",
+    "dev": "ebb91ad5fe466d57c56f744afc620c571b9f8b09eb194ee6c1fd43171ad0a87e",
+    "test": "06c589ad96622bc18345ccdaa3385ee9738d6beff28810d55c3cdf69b43a1620"
+  },
+  "distribution": {
+    "train": {
+      "code": 72,
+      "document": 71,
+      "search": 69,
+      "media": 68,
+      "voice": 69,
+      "chat": 69,
+      "ambiguous/clarify": 70
+    },
+    "dev": {
+      "code": 14,
+      "document": 14,
+      "search": 17,
+      "media": 13,
+      "voice": 14,
+      "chat": 18,
+      "ambiguous/clarify": 15
+    },
+    "test": {
+      "code": 14,
+      "document": 15,
+      "search": 14,
+      "media": 19,
+      "voice": 17,
+      "chat": 13,
+      "ambiguous/clarify": 15
+    }
   },
   "baselines": {
     "rules": {
-      "accuracy": 1,
-      "correct": 101,
-      "total": 101,
+      "accuracy": 0.9532710280373832,
+      "correct": 102,
+      "total": 107,
       "confusion": {
         "code": {
-          "code": 24
+          "code": 14
         },
-        "voice": {
-          "voice": 39
+        "document": {
+          "document": 10,
+          "chat": 5
+        },
+        "search": {
+          "search": 14
         },
         "media": {
-          "media": 38
+          "media": 19
+        },
+        "voice": {
+          "voice": 17
+        },
+        "chat": {
+          "chat": 13
+        },
+        "ambiguous/clarify": {
+          "ambiguous/clarify": 15
         }
       }
     },
-    "majority": "chat"
+    "majority": {
+      "label": "code",
+      "accuracy": 0.1308411214953271,
+      "correct": 14,
+      "total": 107
+    }
   },
   "frozen_test": true,
   "note": "Synthetic/pilot pipeline; rerun unchanged on full reviewed ML-01 dataset."

@@ -17,6 +17,6 @@ def main():
   import torch  # noqa
  except Exception as e:
   print(f'GPU training deps unavailable: {e}',file=sys.stderr);return 3
- print('Use ml/ml03/qlora_colab_kaggle.ipynb for the pinned GPU run; this script records provenance.')
- return 0
+ print('No training performed by this script; use ml/ml03/qlora_colab_kaggle.ipynb for the pinned GPU run.',file=sys.stderr)
+ return 3
 if __name__=='__main__': raise SystemExit(main())
