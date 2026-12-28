@@ -1,82 +1,94 @@
 {
   "seed": 20261228,
-  "source": "synthetic-pilot",
+  "source": "data/ml01/routing-dataset.jsonl",
   "counts": {
-    "train": 488,
-    "dev": 105,
-    "test": 107
+    "train": 350,
+    "dev": 78,
+    "test": 72
   },
   "hashes": {
-    "train": "52323d2fae39ece6a949f03ea5a804984a718b9cb4341148de4bb5123d380c63",
-    "dev": "ebb91ad5fe466d57c56f744afc620c571b9f8b09eb194ee6c1fd43171ad0a87e",
-    "test": "06c589ad96622bc18345ccdaa3385ee9738d6beff28810d55c3cdf69b43a1620"
+    "train": "52d344d3da2ec58b202df9da3b9d0f56cfa448ca1cda1a0db7d09abe54139ae5",
+    "dev": "20b345cfda33e54f14d415098ea12c2500fa75db768a7cc61cf74b9d0031c5ac",
+    "test": "9cad7e08e9b727ef0454f6d338f900cffd652c8186d40b161550e9d0501b6e31"
   },
   "distribution": {
     "train": {
-      "code": 72,
-      "document": 71,
-      "search": 69,
-      "media": 68,
-      "voice": 69,
-      "chat": 69,
+      "code": 25,
+      "document": 49,
+      "search": 58,
+      "media": 25,
+      "voice": 50,
+      "chat": 73,
       "ambiguous/clarify": 70
     },
     "dev": {
-      "code": 14,
-      "document": 14,
-      "search": 17,
-      "media": 13,
-      "voice": 14,
-      "chat": 18,
+      "code": 6,
+      "document": 11,
+      "search": 13,
+      "media": 6,
+      "voice": 11,
+      "chat": 16,
       "ambiguous/clarify": 15
     },
     "test": {
-      "code": 14,
-      "document": 15,
-      "search": 14,
-      "media": 19,
-      "voice": 17,
-      "chat": 13,
+      "code": 5,
+      "document": 10,
+      "search": 12,
+      "media": 5,
+      "voice": 10,
+      "chat": 15,
       "ambiguous/clarify": 15
     }
   },
   "baselines": {
     "rules": {
-      "accuracy": 0.9532710280373832,
-      "correct": 102,
-      "total": 107,
+      "accuracy": 0.4583333333333333,
+      "correct": 33,
+      "total": 72,
       "confusion": {
         "code": {
-          "code": 14
+          "code": 2,
+          "chat": 2,
+          "search": 1
         },
         "document": {
-          "document": 10,
-          "chat": 5
+          "chat": 4,
+          "document": 4,
+          "code": 2
         },
         "search": {
-          "search": 14
+          "search": 12
         },
         "media": {
-          "media": 19
+          "media": 2,
+          "chat": 3
         },
         "voice": {
-          "voice": 17
+          "code": 1,
+          "chat": 4,
+          "voice": 4,
+          "document": 1
         },
         "chat": {
-          "chat": 13
+          "search": 2,
+          "code": 1,
+          "chat": 9,
+          "media": 2,
+          "document": 1
         },
         "ambiguous/clarify": {
-          "ambiguous/clarify": 15
+          "chat": 13,
+          "document": 2
         }
       }
     },
     "majority": {
-      "label": "code",
-      "accuracy": 0.1308411214953271,
-      "correct": 14,
-      "total": 107
+      "label": "chat",
+      "accuracy": 0.20833333333333334,
+      "correct": 15,
+      "total": 72
     }
   },
   "frozen_test": true,
-  "note": "Synthetic/pilot pipeline; rerun unchanged on full reviewed ML-01 dataset."
+  "note": "Grouped label-stratified split; primary-intent label for compound records; frozen test."
 }
