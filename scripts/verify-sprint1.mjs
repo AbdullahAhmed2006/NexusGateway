@@ -399,6 +399,77 @@ await test("SM-07 fact correction and approval is owner-scoped", async () => {
   await post("/api/memory/facts", { factId: discount.factId, action: "reject" }, b, 409);
 });
 
+await test("SM-09/SM-08/SM-05 conflicts, checkpoints and context migration are owner-scoped", async () => {
+  await call("/api/memory/conflicts", { status: 401 });
+  await call("/api/memory/checkpoints", { status: 401 });
+  await call("/api/memory/migration?threadId=" + threadId, { status: 401 });
+
+  // SM-09: a later labelled fact contradicting an approved one surfaces.
+  await run("The budget is Rs 5000.", randomUUID(), b);
+  const budgetFacts = (await call("/api/memory/facts", { client: b })).facts;
+  const budget = budgetFacts.find((fact) => fact.value === "Rs 5000");
+  assert.ok(budget, "budget fact extracted");
+  await post("/api/memory/facts", { factId: budget.factId, action: "approve" }, b);
+  await run("The budget is Rs 6000.", randomUUID(), b);
+  const conflicts = (await call("/api/memory/conflicts", { client: b })).conflicts;
+  const conflict = conflicts.find((item) => item.key === "budget");
+  assert.ok(conflict, "budget conflict surfaced");
+  assert.equal(conflict.existing.value, "Rs 5000");
+  assert.equal(conflict.incoming.value, "Rs 6000");
+  const other = { cookie: "" };
+  const otherEmail = "verification-" + randomUUID() + "@example.test";
+  await post("/api/auth/verify", await signUp(otherEmail));
+  await login(otherEmail, password, other);
+  assert.deepEqual((await call("/api/memory/conflicts", { client: other })).conflicts, []);
+  await post("/api/memory/conflicts", {
+    existingFactId: conflict.existing.factId,
+    incomingFactId: conflict.incoming.factId,
+    choice: "accept-incoming",
+  }, other, 404);
+  const resolved = await post("/api/memory/conflicts", {
+    existingFactId: conflict.existing.factId,
+    incomingFactId: conflict.incoming.factId,
+    choice: "accept-incoming",
+  }, b);
+  assert.equal(resolved.fact.value, "Rs 6000");
+  assert.equal(resolved.fact.supersedesFactId, budget.factId);
+  assert.ok(!(await call("/api/memory/conflicts", { client: b })).conflicts
+    .some((item) => item.key === "budget"));
+
+  // SM-08: checkpoint, move memory on, restore.
+  const { checkpoint } = await post("/api/memory/checkpoints",
+    { action: "create", threadId, label: "Verify checkpoint" }, b, 201);
+  assert.ok(checkpoint.factCount > 0);
+  assert.equal((await call("/api/memory/checkpoints?threadId=" + threadId, { client: b }))
+    .checkpoints.length, 1);
+  assert.deepEqual((await call("/api/memory/checkpoints", { client: other })).checkpoints, []);
+  await run("The deadline is 10 Jan 2027.", randomUUID(), b);
+  await post("/api/memory/checkpoints",
+    { action: "restore", checkpointId: checkpoint.checkpointId }, other, 404);
+  const { restored } = await post("/api/memory/checkpoints",
+    { action: "restore", checkpointId: checkpoint.checkpointId }, b);
+  assert.equal(restored.threadId, threadId);
+  assert.ok(!(await call("/api/memory/facts", { client: b })).facts
+    .some((fact) => fact.value === "10 Jan 2027"));
+
+  // SM-05: export carries approved facts + checksum; migrate to a new thread.
+  const exported = (await call(
+    "/api/memory/migration?threadId=" + threadId + "&targetModel=verify-model",
+    { client: b },
+  )).package;
+  assert.equal(exported.kind, "nexus-context-migration");
+  assert.equal(exported.targetModel, "verify-model");
+  assert.ok(exported.facts.some((fact) => fact.value === "Rs 6000"));
+  assert.ok(exported.checksum.length === 64);
+  const { migration } = await post("/api/memory/migration",
+    { action: "migrate", threadId, targetModel: "verify-model" }, b, 201);
+  assert.notEqual(migration.threadId, threadId);
+  assert.ok(migration.importedFacts >= 1);
+  assert.equal(migration.provenance.sourceThreadId, threadId);
+  await post("/api/memory/migration",
+    { action: "import", package: { ...exported, checksum: "0".repeat(64) } }, b, 400);
+});
+
 if (process.env.NEXUS_VERIFY_MODEL === "1") {
   await test("IR-04, IR-05, IR-06 and UI-06 real Ollama code, ordered results and single persisted run", async () => {
     const prompt = "Write a short Python function named square that returns the square of an integer.";
