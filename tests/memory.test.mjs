@@ -6,6 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import {
   distillThread,
   extractExactFacts,
+  hasMemoryTables,
   loadThreadMemory,
   maybeDistill,
   recordTurnMemory,
@@ -50,6 +51,60 @@ test("SM-02 does not invent facts or store secret-like values", () => {
   for (const fact of facts) assert.ok(text.includes(fact.value), fact.value);
   assert.ok(!facts.some((fact) => fact.value.includes("SCRUM-99")));
   assert.ok(!facts.some((fact) => fact.value.includes("hunter2")));
+});
+
+test("SM-02 drops short quoted secrets from secret context", () => {
+  const text = 'The password is "hunter2abc". SCRUM-79 stays exact.';
+  const facts = extractExactFacts(owner, thread, { role: "user", text });
+  assert.ok(!facts.some((fact) => fact.value.includes("hunter2abc")));
+  assert.ok(!facts.some((fact) => fact.sourceExcerpt.includes("hunter2abc")));
+  assert.ok(facts.some((fact) => fact.value === "SCRUM-79"));
+});
+
+test("SM-02 drops facts whose source excerpt has secret context", () => {
+  const text = "For SCRUM-80 the api key is abc123xyz. SCRUM-81 is the memory story.";
+  const facts = extractExactFacts(owner, thread, { role: "user", text });
+  assert.ok(!facts.some((fact) => fact.value === "SCRUM-80"));
+  assert.ok(!facts.some((fact) => fact.sourceExcerpt.includes("abc123xyz")));
+  assert.ok(facts.some((fact) => fact.value === "SCRUM-81"));
+});
+
+test("SM-03 SSO filters secret context from summary, goals, decisions and questions", () => {
+  const previous = {
+    version: 1,
+    summary: 'The password is "hunter2abc". We decided SCRUM-79 stays exact.',
+    goals: ["Build memory", 'Use token "abc123xyz" to complete setup'],
+    decisions: ["We decided SCRUM-79 stays exact", 'We agreed the secret is "hunter2abc"'],
+    openQuestions: ["Which GPU will ML-03 use?", 'What is the bearer token "abc123xyz"?'],
+    entities: ["SCRUM-79", "hunter2abc"],
+    sourceFactIds: [],
+    distilledTurnCount: 1,
+    updatedAt: "2026-12-28T00:00:00.000Z",
+  };
+  const state = distillThread(previous, [
+    { role: "user", text: 'I need to build memory. The password is "hunter2abc".' },
+    { role: "user", text: 'We agreed the api key is "abc123xyz". Which GPU will ML-03 use?' },
+  ], [], "2026-12-28T01:00:00.000Z");
+  const rendered = JSON.stringify(state);
+  assert.ok(!rendered.includes("hunter2abc"));
+  assert.ok(!rendered.includes("abc123xyz"));
+  assert.ok(state.summary.includes("SCRUM-79"));
+  assert.ok(state.goals.includes("Build memory"));
+  assert.ok(state.openQuestions.includes("Which GPU will ML-03 use?"));
+  assert.ok(!renderMemoryContext([], state).includes("hunter2abc"));
+});
+
+test("SM-02/SM-03 table detection requires memory_facts and thread_state", async () => {
+  let queryText = "";
+  const sql = {
+    query: async (text) => {
+      queryText = text;
+      return [{ present: true }];
+    },
+  };
+  assert.equal(await hasMemoryTables(sql), true);
+  assert.match(queryText, /memory_facts/);
+  assert.match(queryText, /thread_state/);
 });
 
 test("SM-02 fact IDs are stable per owner/thread and differ across owners", () => {

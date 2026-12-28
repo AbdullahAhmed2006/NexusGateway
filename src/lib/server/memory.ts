@@ -112,10 +112,22 @@ function excerptFor(text: string, offset: number): string {
 }
 
 const secretLike = /(password|secret|api[_ -]?key|access[_ -]?token|bearer\s)/i;
+const secretContext = /\b(password|passwd|secret|api[_ -]?key|access[_ -]?token|auth[_ -]?token|token|bearer|credential|private[_ -]?key)\b/i;
 
 function looksSecret(value: string): boolean {
   // Never persist credentials or long opaque blobs as "facts".
   return secretLike.test(value) || /^[A-Za-z0-9+/=_-]{40,}$/.test(value.trim());
+}
+
+function hasSecretContext(text: string): boolean {
+  // A short value can still be a credential when its sentence says so,
+  // e.g. password is "hunter2abc". Drop the whole context, not just
+  // values that look secret on their own.
+  return secretContext.test(text);
+}
+
+function isSafeMemoryText(text: string): boolean {
+  return !looksSecret(text) && !hasSecretContext(text);
 }
 
 const patterns: Array<{ kind: FactKind; regex: RegExp; group?: number }> = [
@@ -166,6 +178,8 @@ export function extractExactFacts(
     // Grounding guard: refuse anything that is not literally in the source.
     const start = turn.text.indexOf(clean, Math.max(0, offset - 2));
     if (start < 0) return;
+    const sourceExcerpt = excerptFor(turn.text, start);
+    if (hasSecretContext(sourceExcerpt)) return;
     const key = `${kind}\0${clean.toLowerCase()}`;
     if (facts.has(key)) return;
     facts.set(key, {
@@ -176,7 +190,7 @@ export function extractExactFacts(
       value: clean,
       sourceRequestId: turn.requestId ?? null,
       sourceRole: turn.role,
-      sourceExcerpt: excerptFor(turn.text, start),
+      sourceExcerpt,
       startOffset: start,
       endOffset: start + clean.length,
       status: "extracted",
@@ -202,7 +216,9 @@ export function extractExactFacts(
 }
 
 function uniqueCapped(values: string[], cap: number): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))].slice(0, cap);
+  return [...new Set(
+    values.map((value) => value.trim()).filter((value) => value && isSafeMemoryText(value)),
+  )].slice(0, cap);
 }
 
 /**
@@ -215,16 +231,20 @@ export function distillThread(
   facts: ExactFact[],
   now = new Date().toISOString(),
 ): StructuredState {
+  const safeFacts = facts.filter(
+    (fact) => isSafeMemoryText(fact.value) && !hasSecretContext(fact.sourceExcerpt),
+  );
   const userSentences = turns
     .filter((turn) => turn.role === "user")
-    .flatMap((turn) => sentences(turn.text).map((sentence) => sentence.text));
-  const allSentences = turns.flatMap((turn) =>
-    sentences(turn.text).map((sentence) => sentence.text),
-  );
+    .flatMap((turn) => sentences(turn.text).map((sentence) => sentence.text))
+    .filter(isSafeMemoryText);
+  const allSentences = turns
+    .flatMap((turn) => sentences(turn.text).map((sentence) => sentence.text))
+    .filter(isSafeMemoryText);
   const decisions = uniqueCapped(
     [
       ...(previous?.decisions ?? []),
-      ...facts.filter((fact) => fact.kind === "decision").map((fact) => fact.value),
+      ...safeFacts.filter((fact) => fact.kind === "decision").map((fact) => fact.value),
       ...allSentences.filter((sentence) => decisionPattern.test(sentence) && sentence.length <= 240),
     ],
     12,
@@ -246,15 +266,22 @@ export function distillThread(
     ],
     8,
   );
+  const unsafeTexts = [
+    previous?.summary ?? "",
+    ...(previous?.goals ?? []),
+    ...(previous?.decisions ?? []),
+    ...(previous?.openQuestions ?? []),
+    ...turns.flatMap((turn) => sentences(turn.text).map((sentence) => sentence.text)),
+  ].filter(hasSecretContext);
   const entities = uniqueCapped(
     [
       ...(previous?.entities ?? []),
-      ...facts
+      ...safeFacts
         .filter((fact) => fact.kind === "identifier" || fact.kind === "name")
         .map((fact) => fact.value),
     ],
     20,
-  );
+  ).filter((entity) => !unsafeTexts.some((text) => text.includes(entity)));
   const summaryParts = uniqueCapped(
     [
       ...(previous?.summary ? sentences(previous.summary).map((sentence) => sentence.text) : []),
@@ -271,7 +298,7 @@ export function distillThread(
     openQuestions,
     entities,
     sourceFactIds: uniqueCapped(
-      [...(previous?.sourceFactIds ?? []), ...facts.map((fact) => fact.factId)],
+      [...(previous?.sourceFactIds ?? []), ...safeFacts.map((fact) => fact.factId)],
       200,
     ),
     distilledTurnCount: turns.length,
@@ -321,11 +348,15 @@ export function renderMemoryContext(
     facts.map((fact) => fact.supersedesFactId).filter((id): id is string => Boolean(id)),
   );
   const live = facts.filter(
-    (fact) => fact.status !== "rejected" && !superseded.has(fact.factId),
+    (fact) => fact.status !== "rejected" && !superseded.has(fact.factId)
+      && isSafeMemoryText(fact.value) && !hasSecretContext(fact.sourceExcerpt),
   );
   const lines: string[] = [];
-  if (state?.summary) lines.push(`Thread summary: ${state.summary}`);
-  if (state?.decisions.length) lines.push(`Decisions: ${state.decisions.join(" | ")}`);
+  if (state?.summary && isSafeMemoryText(state.summary)) {
+    lines.push(`Thread summary: ${state.summary}`);
+  }
+  const safeDecisions = (state?.decisions ?? []).filter(isSafeMemoryText);
+  if (safeDecisions.length) lines.push(`Decisions: ${safeDecisions.join(" | ")}`);
   if (live.length) {
     lines.push(
       "Exact facts (verbatim): "
@@ -343,9 +374,14 @@ export function renderMemoryContext(
  */
 export async function hasMemoryTables(sql: Sql): Promise<boolean> {
   const rows = await sql.query<{ present: boolean }>(`
-    SELECT EXISTS (
-      SELECT 1 FROM information_schema.tables
-      WHERE table_schema = 'nexus' AND table_name = 'memory_facts'
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'nexus' AND table_name = 'memory_facts'
+      ) AND EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_schema = 'nexus' AND table_name = 'thread_state'
+      )
     ) AS present
   `);
   return rows[0]?.present === true;
