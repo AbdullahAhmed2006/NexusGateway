@@ -44,7 +44,7 @@ export function registryOptions(models: RegistryModel[], field: "intents" | "sta
   return [...values].sort((a, b) => a.localeCompare(b));
 }
 
-export function filterRegistry(models: RegistryModel[], filters: RegistryFilters): RegistryModel[] {
+export function filterRegistry<T extends RegistryModel>(models: T[], filters: RegistryFilters): T[] {
   const query = filters.query.trim().toLowerCase();
   const shown = models.filter((model) => {
     if (filters.intent !== "all" && !model.intents.includes(filters.intent)) return false;
