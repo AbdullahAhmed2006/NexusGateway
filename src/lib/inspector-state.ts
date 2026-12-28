@@ -13,7 +13,7 @@ export function liveStateLabel(busy: boolean, latest?: Turn): string {
 }
 
 export function traceStepLabel(step: TraceStep): string {
-  const parts = [step.intent, step.status];
+  const parts: string[] = [step.intent, step.status];
   if (step.provider) parts.push(step.model ? `${step.provider} · ${step.model}` : step.provider);
   if (step.durationMs > 0) parts.push(`${step.durationMs} ms`);
   return parts.join(" · ");
