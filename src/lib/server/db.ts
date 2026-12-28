@@ -27,6 +27,7 @@ async function connect(): Promise<Database> {
     await pg.exec(await readFile(join(migrations, "202612280002_document_removal_preview.sql"), "utf8"));
     await pg.exec(await readFile(join(migrations, "202612280003_document_chunks.sql"), "utf8"));
     await pg.exec(await readFile(join(migrations, "202612280004_memory_foundation.sql"), "utf8"));
+    await pg.exec(await readFile(join(migrations, "202612280005_memory_checkpoints.sql"), "utf8"));
     return {
       query: async <T>(text: string, params?: unknown[]) => (await pg.query<T>(text, params)).rows,
       transaction: (work) => pg.transaction((tx) => work({
