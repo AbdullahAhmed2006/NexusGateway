@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Menu, Radio } from "lucide-react";
 import { Logo } from "./components/Logo";
 import { Notice } from "./components/Notice";
@@ -48,6 +48,21 @@ function WorkspaceShell({ account, refresh, clear }: {
   const [galleryQuery, setGalleryQuery] = useState("");
   const [galleryFilter, setGalleryFilter] = useState<KindFilter>("all");
   const workspace = useWorkspace(refresh);
+  const navToggleRef = useRef<HTMLButtonElement>(null);
+
+  // Mobile drawer: Escape closes it and focus returns to the toggle, so
+  // keyboard users are never stranded in a hidden navigation panel.
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+        navToggleRef.current?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [sidebarOpen]);
 
   function navigate(next: View) {
     setView(next);
@@ -90,7 +105,7 @@ function WorkspaceShell({ account, refresh, clear }: {
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4 sm:px-7">
-          <button aria-label="Open navigation" className="rounded-lg border border-zinc-800 p-2 text-zinc-200 hover:bg-zinc-800 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={18} /></button>
+          <button ref={navToggleRef} aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="nexus-sidebar" className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-zinc-800 text-zinc-200 hover:bg-zinc-800 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={18} aria-hidden="true" /></button>
           <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h1>
           <div className="flex shrink-0 items-center gap-1.5 text-xs text-indigo-200" role="status" aria-live="polite">
             <Radio size={15} aria-hidden="true" />
@@ -100,7 +115,7 @@ function WorkspaceShell({ account, refresh, clear }: {
         {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}
         {prototype && showPrototypes && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
 
-        <div id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+        <main id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
         {effectiveView === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
           loading={workspace.loading} busy={workspace.busy} error={workspace.error}
           failed={workspace.failed} onlineMode={account.mode} onSend={workspace.send} onCancel={workspace.cancel}
@@ -114,7 +129,7 @@ function WorkspaceShell({ account, refresh, clear }: {
         {effectiveView === "gallery" && <GalleryView artifacts={INITIAL_ARTIFACTS} filter={galleryFilter} onFilterChange={setGalleryFilter}
           query={galleryQuery} onQueryChange={setGalleryQuery} downloads={{}} onDownload={() => navigate("workspace")} onNavigate={navigate} />}
         {effectiveView === "context-migration" && <ContextMigrationView onNavigate={navigate} />}
-        </div>
+        </main>
       </div>
     </div>
   );

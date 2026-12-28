@@ -11,10 +11,10 @@ export const fmtTokens = (n: number) =>
   n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(2)}M` : `${Math.round(n / 1000)}k`;
 
 export const inputClass =
-  "h-11 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-600 " +
+  "h-11 w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 text-sm text-white placeholder:text-zinc-400 " +
   "outline-none transition duration-150 hover:border-zinc-700 " +
   "focus:border-indigo-500 focus:ring-[3px] focus:ring-indigo-500/25";
 
-export const fieldClass = "mt-1.5 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/65 px-3 py-2.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/25";
+export const fieldClass = "mt-1.5 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/65 px-3 py-2.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/25";
 export const solidButton = "inline-flex items-center gap-2 rounded-lg bg-indigo-500 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-400 hover:text-zinc-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 disabled:cursor-not-allowed disabled:opacity-45";
 export const secondaryButton = "inline-flex items-center gap-2 rounded-lg border border-zinc-700/80 bg-zinc-900/70 px-3 py-2 text-sm text-zinc-200 transition hover:border-zinc-500 hover:bg-zinc-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-300 disabled:cursor-not-allowed disabled:opacity-45";

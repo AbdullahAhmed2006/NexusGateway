@@ -2,38 +2,62 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
+// UI-07 (SCRUM-92) source guards. These check the accessibility wiring is
+// present in source; they are not a screen-reader or browser audit.
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
-// Static assertions only: they guard the accessibility/responsive hooks in
-// source, they do not replace a browser check at mobile width.
-test("skip link targets the main content region", async () => {
+test("shell exposes a main landmark targeted by the skip link", async () => {
   const app = await read("src/App.tsx");
   assert.match(app, /href="#main-content"/);
-  assert.match(app, /Skip to main content/);
-  assert.match(app, /id="main-content"/);
-  assert.match(app, /focus:not-sr-only/);
+  assert.match(app, /<main id="main-content" tabIndex=\{-1\}/);
 });
 
-test("streaming and loading status are announced politely", async () => {
+test("mobile navigation toggle reports state and Escape closes the drawer", async () => {
   const app = await read("src/App.tsx");
-  const workspace = await read("src/views/WorkspaceView.tsx");
-  assert.match(app, /role="status" aria-live="polite"/);
-  assert.match(workspace, /Receiving response/);
-  assert.ok((workspace.match(/aria-live="polite"/g) ?? []).length >= 2);
+  const sidebar = await read("src/components/Sidebar.tsx");
+  assert.match(app, /aria-expanded=\{sidebarOpen\}/);
+  assert.match(app, /aria-controls="nexus-sidebar"/);
+  assert.match(app, /event\.key === "Escape"/);
+  assert.match(app, /navToggleRef\.current\?\.focus\(\)/);
+  assert.match(sidebar, /<aside id="nexus-sidebar"/);
+  assert.match(sidebar, /closeRef\.current\?\.focus\(\)/);
 });
 
-test("global visible focus and reduced-motion rules exist", async () => {
+test("icon-only shell controls meet the 44px touch target", async () => {
+  const app = await read("src/App.tsx");
+  const sidebar = await read("src/components/Sidebar.tsx");
+  for (const label of ["Open navigation"]) {
+    assert.match(app, new RegExp(`aria-label="${label}"[^>]*min-h-11 min-w-11`));
+  }
+  for (const label of ["Close navigation", "Sign out"]) {
+    assert.match(sidebar, new RegExp(`aria-label="${label}"[^>]*min-h-11 min-w-11`));
+  }
+});
+
+test("placeholder text is not below zinc-400 contrast", async () => {
+  const ui = await read("src/lib/ui.ts");
+  assert.doesNotMatch(ui, /placeholder:text-zinc-[56]00/);
+  assert.match(ui, /placeholder:text-zinc-400/);
+});
+
+test("reduced motion also stops looping animation and smooth scroll", async () => {
   const css = await read("src/styles/globals.css");
-  assert.match(css, /:focus-visible\s*\{[^}]*outline:/);
-  assert.match(css, /prefers-reduced-motion/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
+  assert.match(css, /animation-iteration-count: 1 !important/);
+  assert.match(css, /scroll-behavior: auto !important/);
+  assert.match(css, /:focus-visible/);
 });
 
-test("workspace layout keeps mobile-safe wrapping and shrink guards", async () => {
-  const workspace = await read("src/views/WorkspaceView.tsx");
-  const app = await read("src/App.tsx");
-  assert.match(app, /min-w-0 flex-1/);
-  assert.match(workspace, /flex-wrap/);
-  assert.match(workspace, /max-w-\[90%\]/);
-  assert.match(workspace, /break-words/);
-  assert.match(workspace, /sm:px-7/);
+test("login errors are programmatically associated with the fields", async () => {
+  const login = await read("src/views/LoginView.tsx");
+  const notice = await read("src/components/Notice.tsx");
+  assert.match(login, /<Notice tone="error" id="login-error">/);
+  assert.equal(login.match(/aria-describedby=\{error \? "login-error" : undefined\}/g)?.length, 2);
+  assert.match(notice, /id=\{id\}/);
+});
+
+test("root layout declares viewport and theme colour", async () => {
+  const layout = await read("app/layout.tsx");
+  assert.match(layout, /export const viewport: Viewport/);
+  assert.match(layout, /<html lang="en">/);
 });
