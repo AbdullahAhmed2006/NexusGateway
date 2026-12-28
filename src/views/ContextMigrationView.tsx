@@ -1,183 +1,326 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, ChevronDown, Download, MessageSquare, Sparkles } from "lucide-react";
-import type { View } from "../lib/types";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowRight, Camera, Download, History, MessageSquare, Scale, Trash2 } from "lucide-react";
+import { Notice } from "../components/Notice";
+import { api, dateLabel, downloadText, errorMessage, json } from "../lib/client";
+import type { Thread, View } from "../lib/types";
+import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
-type ContextMigrationViewProps = {
-  onNavigate: (view: View) => void;
+type Checkpoint = {
+  checkpointId: string;
+  threadId: string;
+  label: string;
+  factCount: number;
+  hasState: boolean;
+  createdAt: string;
+};
+type ConflictFact = { factId: string; kind: string; value: string; status: string };
+type Conflict = { key: string; kind: string; existing: ConflictFact; incoming: ConflictFact };
+type MigrationResult = {
+  threadId: string;
+  title: string;
+  targetModel: string | null;
+  importedFacts: number;
+  restoredState: boolean;
+  conflicts: Conflict[];
 };
 
-export function ContextMigrationView({ onNavigate }: ContextMigrationViewProps) {
-  const [techOpen, setTechOpen] = useState(false);
-  const [exported, setExported] = useState(false);
+/**
+ * SM-05 / SM-08 / SM-09: real context migration, memory checkpoints and
+ * fact-conflict resolution over the owner-scoped memory APIs. Migration
+ * carries the thread SSO plus approved facts into a new thread labelled
+ * for the target model; checkpoints snapshot and restore thread memory;
+ * conflicts are resolved explicitly, never silently overwritten.
+ */
+export function ContextMigrationView({ onNavigate }: { onNavigate: (view: View) => void }) {
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [threadId, setThreadId] = useState("");
+  const [targetModel, setTargetModel] = useState("");
+  const [models, setModels] = useState<string[]>([]);
+  const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const [checkpointsAvailable, setCheckpointsAvailable] = useState(true);
+  const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [label, setLabel] = useState("");
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const refresh = useCallback(async (selected: string) => {
+    const [checkpointData, conflictData] = await Promise.all([
+      api<{ available: boolean; checkpoints: Checkpoint[] }>(
+        selected ? `/api/memory/checkpoints?threadId=${selected}` : "/api/memory/checkpoints",
+      ),
+      api<{ available: boolean; conflicts: Conflict[] }>("/api/memory/conflicts"),
+    ]);
+    setCheckpointsAvailable(checkpointData.available);
+    setCheckpoints(checkpointData.checkpoints);
+    setConflicts(conflictData.conflicts);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const [{ threads: loaded }, registry] = await Promise.all([
+          api<{ threads: Thread[] }>("/api/threads"),
+          api<{ models: Array<{ provider: string; model: string }> }>("/api/models")
+            .catch(() => ({ models: [] })),
+        ]);
+        setThreads(loaded);
+        setModels([...new Set(registry.models.map((entry) => entry.model))]);
+        const first = loaded[0]?.id ?? "";
+        setThreadId(first);
+        await refresh(first);
+      } catch (cause) {
+        setError(errorMessage(cause));
+      }
+    })();
+  }, [refresh]);
+
+  async function act(name: string, work: () => Promise<string>) {
+    setPending(name);
+    setError("");
+    setMessage("");
+    try {
+      setMessage(await work());
+      await refresh(threadId);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setPending("");
+    }
+  }
+
+  const selectedThread = threads.find((thread) => thread.id === threadId);
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[800px] px-6 py-8 lg:px-8">
-        {/* Banner card */}
-        <div className="mb-6 rounded-2xl border border-indigo-500/25 bg-indigo-500/5 p-6 backdrop-blur-sm">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-indigo-500/30 bg-indigo-500/15">
-              <Sparkles size={16} className="text-indigo-400" />
-            </div>
-            <span className="rounded-full border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-indigo-300">
-              Autonomous Migration
-            </span>
-            <span className="text-xs text-zinc-500">· Zero Memory Loss</span>
-          </div>
-
-          <h2 className="text-xl font-bold tracking-[-0.01em] text-zinc-100 mb-2">
-            Context threshold reached (80%) — Seamlessly migrated to Gemini 1.5 Pro
+      <div className="mx-auto w-full max-w-[800px] space-y-5 px-6 py-8 lg:px-8">
+        <div>
+          <h2 className="text-xl font-bold tracking-[-0.01em] text-zinc-100">
+            Context migration, checkpoints &amp; conflicts
           </h2>
-          <p className="text-sm text-zinc-400 leading-relaxed">
-            Your continuous session state, active tool environment, and semantic intent were distilled and
-            encapsulated into SSO active memory. You can proceed without any interruption.
+          <p className="mt-1 text-sm leading-relaxed text-zinc-400">
+            Move a conversation&apos;s distilled state (SSO) and approved exact facts into a new
+            thread for another model, snapshot memory before risky changes, and resolve facts
+            that contradict each other. Nothing is overwritten silently.
           </p>
         </div>
 
-        {/* Live Pipeline Visualizer */}
-        <div className="mb-6 rounded-2xl border border-zinc-800/60 bg-surface p-5">
-          <div className="flex items-center justify-between mb-4">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Live Pipeline Visualizer</p>
-            <div className="flex items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-0.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-[11px] text-emerald-400 font-medium">Hot-Swap Synchronized</span>
-            </div>
-          </div>
+        {error && <Notice tone="error">{error}</Notice>}
+        {message && <Notice tone="success">{message}</Notice>}
 
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            {/* Source Model */}
-            <div className="w-full sm:flex-1 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-amber-400" />
-                  <span className="text-sm font-semibold text-zinc-200">Claude 3.5 Sonnet</span>
-                </div>
-                <span className="rounded-full border border-amber-500/30 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                  80% Full
-                </span>
-              </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-zinc-500">
-                  <span>Active Usage</span>
-                  <span className="text-zinc-200 font-mono">102k / 200k tok</span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                  <div className="h-full w-[80%] rounded-full bg-amber-500 transition-all duration-500" />
-                </div>
-                <div className="flex justify-between text-[11px] text-zinc-500 pt-1">
-                  <span>State: Compressed</span>
-                  <span className="text-indigo-400 font-medium">AST Transferred</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Hot swap transfer icon */}
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-zinc-700 bg-zinc-900 shadow-md">
-              <ArrowRight size={16} className="text-indigo-400" />
-            </div>
-
-            {/* Target Model */}
-            <div className="w-full sm:flex-1 rounded-xl border border-indigo-500/25 bg-indigo-500/5 p-4">
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-indigo-400" />
-                  <span className="text-sm font-semibold text-zinc-200">Gemini 1.5 Pro</span>
-                </div>
-                <span className="rounded-full border border-indigo-500/30 bg-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold text-indigo-300">
-                  Active Target
-                </span>
-              </div>
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-zinc-500">
-                  <span>Ceiling Available</span>
-                  <span className="text-indigo-300 font-mono font-medium">2,000,000 tok</span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-zinc-800">
-                  <div className="h-full w-[5%] rounded-full bg-indigo-500" />
-                </div>
-                <div className="flex justify-between text-[11px] text-zinc-500 pt-1">
-                  <span>Capacity: 94.9% free</span>
-                  <span className="text-emerald-400 font-medium">Optimal Window</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Stats Bar */}
-          <div className="mt-4 flex flex-wrap items-center gap-4 sm:gap-6 border-t border-zinc-800/80 pt-4">
-            {[
-              { label: "Distillation Efficiency", value: "74%", color: "text-indigo-400" },
-              { label: "Pinned State Variables", value: "12 Vars", color: "text-indigo-400" },
-              { label: "Hot-Swap Speed", value: "222ms", color: "text-emerald-400" },
-            ].map((s) => (
-              <div key={s.label} className="flex items-center gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                <span className="text-xs text-zinc-500">{s.label}:</span>
-                <span className={`text-xs font-semibold ${s.color}`}>{s.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="mb-5 flex flex-col sm:flex-row gap-3">
-          <button
-            onClick={() => onNavigate("workspace")}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 px-4 text-sm font-semibold text-white transition hover:bg-indigo-500 active:scale-[0.98]"
-          >
-            <MessageSquare size={16} />
-            Continue conversation in Gemini 1.5 Pro
-          </button>
-          <button
-            onClick={() => {
-              setExported(true);
-              setTimeout(() => setExported(false), 2000);
-            }}
-            className="flex items-center justify-center gap-2 rounded-xl border border-zinc-800 bg-surface px-5 py-3 text-sm font-medium text-zinc-300 transition hover:bg-zinc-800 hover:text-white"
-          >
-            <Download size={15} />
-            {exported ? "Snapshot Exported" : "Export Snapshot"}
-          </button>
-        </div>
-
-        {/* Technical state accordion */}
-        <button
-          onClick={() => setTechOpen((v) => !v)}
-          className="flex w-full items-center justify-between rounded-xl border border-zinc-800/60 bg-surface px-5 py-3.5 text-xs text-zinc-300 transition hover:bg-zinc-900"
-        >
-          <div className="flex items-center gap-2.5">
-            <span className="text-zinc-500">⇌</span>
-            <span>View technical state &amp; serialized variables (12 vars)</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-[11px] font-medium text-emerald-400">✓ Verified lossless</span>
-            <ChevronDown size={14} className={`text-zinc-500 transition-transform ${techOpen ? "rotate-180" : ""}`} />
-          </div>
-        </button>
-
-        {techOpen && (
-          <div className="mt-2 rounded-xl border border-zinc-800/60 bg-surface px-5 py-4">
-            <div className="grid gap-2 font-mono text-xs">
-              {[
-                { key: "session_id", val: "#nexus-09418" },
-                { key: "source_context_used", val: "102,400 tokens (80.0%)" },
-                { key: "target_model", val: "gemini-1.5-pro-002" },
-                { key: "active_tools", val: '["code_execution", "vector_search", "web_browser"]' },
-                { key: "semantic_intent", val: '"context_distillation_and_routing"' },
-                { key: "compression_ratio", val: "0.74 (lossless semantic AST)" },
-                { key: "ast_hash", val: "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
-                { key: "pinned_vars", val: "12 state registers synchronized" },
-              ].map((item) => (
-                <div key={item.key} className="flex flex-col sm:flex-row sm:gap-4 py-1 border-b border-zinc-800/40 last:border-0">
-                  <span className="w-48 shrink-0 text-zinc-500">{item.key}</span>
-                  <span className="text-zinc-300 break-all">{item.val}</span>
-                </div>
+        <section className="space-y-3 rounded-2xl border border-zinc-800/60 bg-surface p-5">
+          <h3 className="flex items-center gap-2 font-medium text-zinc-100">
+            <ArrowRight size={17} className="text-indigo-300" /> Migrate context (SM-05)
+          </h3>
+          <label className="block text-sm text-zinc-300">
+            Conversation
+            <select
+              className={fieldClass}
+              value={threadId}
+              onChange={(event) => {
+                setThreadId(event.target.value);
+                void refresh(event.target.value).catch((cause) => setError(errorMessage(cause)));
+              }}
+            >
+              {threads.length === 0 && <option value="">No conversations yet</option>}
+              {threads.map((thread) => (
+                <option key={thread.id} value={thread.id}>{thread.title}</option>
               ))}
-            </div>
+            </select>
+          </label>
+          <label className="block text-sm text-zinc-300">
+            Target model
+            <input
+              className={fieldClass}
+              value={targetModel}
+              maxLength={100}
+              list="migration-models"
+              placeholder="e.g. gemma4:e4b"
+              onChange={(event) => setTargetModel(event.target.value)}
+            />
+            <datalist id="migration-models">
+              {models.map((model) => <option key={model} value={model} />)}
+            </datalist>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              className={solidButton}
+              disabled={!threadId || pending !== ""}
+              onClick={() => void act("migrate", async () => {
+                const { migration } = await api<{ migration: MigrationResult }>(
+                  "/api/memory/migration",
+                  json("POST", { action: "migrate", threadId, targetModel: targetModel || undefined }),
+                );
+                return `Migrated to “${migration.title}”${migration.targetModel ? ` for ${migration.targetModel}` : ""}: `
+                  + `${migration.importedFacts} approved fact(s)${migration.restoredState ? " and the thread state" : ""} carried over`
+                  + (migration.conflicts.length ? `; ${migration.conflicts.length} conflict(s) need review below.` : ".");
+              })}
+            >
+              <MessageSquare size={15} /> Migrate to new thread
+            </button>
+            <button
+              className={secondaryButton}
+              disabled={!threadId || pending !== ""}
+              onClick={() => void act("export", async () => {
+                const query = targetModel ? `&targetModel=${encodeURIComponent(targetModel)}` : "";
+                const { package: pkg } = await api<{ package: unknown }>(
+                  `/api/memory/migration?threadId=${threadId}${query}`,
+                );
+                downloadText(
+                  `nexus-context-${selectedThread?.title ?? "thread"}.json`,
+                  JSON.stringify(pkg, null, 2),
+                );
+                return "Migration package exported (SSO + approved facts, checksummed).";
+              })}
+            >
+              <Download size={15} /> Export package
+            </button>
+            <button className={secondaryButton} onClick={() => onNavigate("workspace")}>
+              Open workspace
+            </button>
           </div>
-        )}
+          <p className="text-xs text-zinc-500">
+            Only approved facts migrate; unreviewed and rejected facts stay behind. The target
+            model is recorded as provenance — per-turn routing still picks the serving model.
+          </p>
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-zinc-800/60 bg-surface p-5">
+          <h3 className="flex items-center gap-2 font-medium text-zinc-100">
+            <Camera size={17} className="text-indigo-300" /> Memory checkpoints (SM-08)
+          </h3>
+          {!checkpointsAvailable && (
+            <p className="text-sm text-zinc-400">
+              Checkpoints are not available on this deployment yet (migration pending).
+            </p>
+          )}
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-56 flex-1 text-sm text-zinc-300">
+              Label
+              <input
+                className={fieldClass}
+                value={label}
+                maxLength={100}
+                placeholder="Before deadline move"
+                onChange={(event) => setLabel(event.target.value)}
+              />
+            </label>
+            <button
+              className={solidButton}
+              disabled={!threadId || !checkpointsAvailable || pending !== ""}
+              onClick={() => void act("checkpoint", async () => {
+                const { checkpoint } = await api<{ checkpoint: Checkpoint }>(
+                  "/api/memory/checkpoints",
+                  json("POST", { action: "create", threadId, label: label || undefined }),
+                );
+                setLabel("");
+                return `Checkpoint “${checkpoint.label}” saved (${checkpoint.factCount} fact(s)${checkpoint.hasState ? ", with thread state" : ""}).`;
+              })}
+            >
+              <Camera size={15} /> Create checkpoint
+            </button>
+          </div>
+          {checkpointsAvailable && checkpoints.length === 0 && (
+            <p className="text-sm text-zinc-400">No checkpoints for this conversation yet.</p>
+          )}
+          <ul className="space-y-2">
+            {checkpoints.map((checkpoint) => (
+              <li key={checkpoint.checkpointId}
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] p-3 text-sm">
+                <span className="font-medium text-zinc-100">{checkpoint.label}</span>
+                <span className="text-xs text-zinc-500">
+                  {checkpoint.factCount} fact(s){checkpoint.hasState ? " · state" : ""} · {dateLabel(checkpoint.createdAt)}
+                </span>
+                <span className="ml-auto flex gap-2">
+                  <button
+                    className={secondaryButton}
+                    disabled={pending !== ""}
+                    onClick={() => void act("restore", async () => {
+                      const { restored } = await api<{
+                        restored: { restoredFacts: number; restoredState: boolean };
+                      }>("/api/memory/checkpoints",
+                        json("POST", { action: "restore", checkpointId: checkpoint.checkpointId }));
+                      return `Restored “${checkpoint.label}”: ${restored.restoredFacts} fact(s)`
+                        + `${restored.restoredState ? " and thread state" : ""}. Conversation turns were not rewound.`;
+                    })}
+                  >
+                    <History size={14} /> Restore
+                  </button>
+                  <button
+                    className={secondaryButton}
+                    disabled={pending !== ""}
+                    aria-label={`Delete checkpoint ${checkpoint.label}`}
+                    onClick={() => void act("delete", async () => {
+                      await api("/api/memory/checkpoints",
+                        json("POST", { action: "delete", checkpointId: checkpoint.checkpointId }));
+                      return `Checkpoint “${checkpoint.label}” deleted.`;
+                    })}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="space-y-3 rounded-2xl border border-zinc-800/60 bg-surface p-5">
+          <h3 className="flex items-center gap-2 font-medium text-zinc-100">
+            <Scale size={17} className="text-indigo-300" /> Fact conflicts (SM-09)
+          </h3>
+          {conflicts.length === 0 && (
+            <p className="text-sm text-zinc-400">
+              No contradictions in your memory facts. When a new fact disagrees with an approved
+              one (same label, different value), it appears here for your decision.
+            </p>
+          )}
+          <ul className="space-y-3">
+            {conflicts.map((conflict) => (
+              <li key={`${conflict.existing.factId}-${conflict.incoming.factId}`}
+                className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-3 text-sm">
+                <p className="text-zinc-200">
+                  <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300">
+                    {conflict.kind} · {conflict.key}
+                  </span>{" "}
+                  Existing <strong>{conflict.existing.value}</strong> ({conflict.existing.status})
+                  {" "}vs new <strong>{conflict.incoming.value}</strong> ({conflict.incoming.status})
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    className={secondaryButton}
+                    disabled={pending !== ""}
+                    onClick={() => void act("resolve", async () => {
+                      await api("/api/memory/conflicts", json("POST", {
+                        existingFactId: conflict.existing.factId,
+                        incomingFactId: conflict.incoming.factId,
+                        choice: "keep-existing",
+                      }));
+                      return `Kept ${conflict.existing.value}; the conflicting value was rejected.`;
+                    })}
+                  >
+                    Keep {conflict.existing.value}
+                  </button>
+                  <button
+                    className={solidButton}
+                    disabled={pending !== ""}
+                    onClick={() => void act("resolve", async () => {
+                      await api("/api/memory/conflicts", json("POST", {
+                        existingFactId: conflict.existing.factId,
+                        incomingFactId: conflict.incoming.factId,
+                        choice: "accept-incoming",
+                      }));
+                      return `Accepted ${conflict.incoming.value}; it supersedes the previous value.`;
+                    })}
+                  >
+                    Accept {conflict.incoming.value}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Sql } from "./db";
 
 /**
@@ -594,6 +594,8 @@ export type RecordMemoryResult = {
   distilled: boolean;
   estimatedTokens: number;
   ratio: number;
+  /** SM-09: live conflicts in this thread after recording the turn. */
+  conflicts: FactConflict[];
 };
 
 /**
@@ -613,7 +615,7 @@ export async function recordTurnMemory(
   },
 ): Promise<RecordMemoryResult> {
   if (!(await hasMemoryTables(sql))) {
-    return { recorded: 0, distilled: false, estimatedTokens: 0, ratio: 0 };
+    return { recorded: 0, distilled: false, estimatedTokens: 0, ratio: 0, conflicts: [] };
   }
   const facts = [
     ...extractExactFacts(input.ownerId, input.threadId, {
@@ -672,5 +674,600 @@ export async function recordTurnMemory(
     distilled: result.triggered,
     estimatedTokens: result.estimatedTokens,
     ratio: result.ratio,
+    conflicts: detectFactConflicts(existing.facts),
   };
+}
+
+/**
+ * SM-09 conflict resolution.
+ *
+ * A fact's "key" is the label its source sentence gave it: in
+ * "The documentation deadline is 8 Jan 2027" the date fact's key is
+ * `deadline`; in "my name is Huzaifa Amjad" the name fact's key is
+ * `name`. Two live facts in one thread with the same kind and key but
+ * different values contradict each other (e.g. a later turn moves the
+ * deadline). Unlabelled facts have no key and never conflict, so a
+ * thread may still hold many unrelated dates or numbers. Resolution
+ * reuses the SM-07 review flow: accepting the incoming value corrects
+ * (supersedes) the existing fact with it and rejects the incoming
+ * duplicate; keeping the existing value approves it and rejects the
+ * incoming fact. Nothing is silently overwritten.
+ */
+const genericKeyWords = new Set([
+  "it", "this", "that", "there", "value", "one", "result", "answer",
+]);
+
+export function factKey(fact: Pick<ExactFact, "value" | "sourceExcerpt">): string | null {
+  const excerpt = fact.sourceExcerpt ?? "";
+  const at = excerpt.toLowerCase().indexOf(fact.value.toLowerCase());
+  if (at <= 0) return null;
+  const prefix = excerpt.slice(0, at);
+  const labelled = prefix.match(/([A-Za-z][A-Za-z' -]*?)\s*(?:is|was|are|:|=|of)\s*["'`]?\s*$/);
+  if (!labelled) return null;
+  const words = labelled[1].trim().toLowerCase().split(/\s+/);
+  const key = words[words.length - 1].replace(/'s$/, "");
+  return key.length >= 2 && !genericKeyWords.has(key) ? key : null;
+}
+
+export type FactConflict = {
+  key: string;
+  kind: FactKind;
+  threadId: string;
+  existing: ExactFact;
+  incoming: ExactFact;
+};
+
+function liveFacts(facts: ExactFact[]): ExactFact[] {
+  const superseded = new Set(
+    facts.map((fact) => fact.supersedesFactId).filter((id): id is string => Boolean(id)),
+  );
+  return facts.filter((fact) =>
+    (fact.status === "extracted" || fact.status === "approved")
+    && !superseded.has(fact.factId));
+}
+
+/**
+ * Detect contradictions among facts ordered oldest first. The canonical
+ * "existing" side is an approved fact when one exists, else the oldest;
+ * every other distinct value for the same kind+key is an incoming side.
+ */
+export function detectFactConflicts(facts: ExactFact[]): FactConflict[] {
+  const groups = new Map<string, ExactFact[]>();
+  for (const fact of liveFacts(facts)) {
+    const key = factKey(fact);
+    if (!key) continue;
+    const groupKey = [fact.threadId, fact.kind, key].join("\0");
+    groups.set(groupKey, [...(groups.get(groupKey) ?? []), fact]);
+  }
+  const conflicts: FactConflict[] = [];
+  for (const group of groups.values()) {
+    const distinct = [...new Map(
+      group.map((fact) => [fact.value.toLowerCase(), fact]),
+    ).values()];
+    if (distinct.length < 2) continue;
+    const existing = distinct.find((fact) => fact.status === "approved") ?? distinct[0];
+    for (const incoming of distinct) {
+      if (incoming.factId === existing.factId) continue;
+      conflicts.push({
+        key: factKey(existing) ?? "",
+        kind: existing.kind,
+        threadId: existing.threadId,
+        existing,
+        incoming,
+      });
+    }
+  }
+  return conflicts;
+}
+
+/** Owner-scoped live conflicts, optionally for one thread. */
+export async function listFactConflicts(
+  sql: Sql,
+  ownerId: string,
+  threadId?: string,
+): Promise<FactConflict[]> {
+  const rows = await sql.query<FactRow>(`
+    SELECT ${factColumns} FROM nexus.memory_facts
+    WHERE owner_id = $1 AND ($2::uuid IS NULL OR thread_id = $2)
+    ORDER BY created_at, fact_id
+  `, [ownerId, threadId ?? null]);
+  return detectFactConflicts(rows.map(rowToFact));
+}
+
+export type ConflictChoice = "keep-existing" | "accept-incoming";
+export type ConflictResolutionResult =
+  | { ok: true; choice: ConflictChoice; fact: ExactFact }
+  | { ok: false; reason: "not-found" | "not-conflicting" | "terminal" };
+
+/** Resolve one SM-09 conflict through the SM-07 supersede/reject flow. */
+export async function resolveFactConflict(
+  sql: Sql,
+  ownerId: string,
+  existingFactId: string,
+  incomingFactId: string,
+  choice: ConflictChoice,
+): Promise<ConflictResolutionResult> {
+  const existing = await findOwnerFact(sql, ownerId, existingFactId);
+  const incoming = await findOwnerFact(sql, ownerId, incomingFactId);
+  if (!existing || !incoming) return { ok: false, reason: "not-found" };
+  if (existing.status === "corrected" || existing.status === "rejected"
+    || incoming.status === "corrected" || incoming.status === "rejected") {
+    return { ok: false, reason: "terminal" };
+  }
+  const key = factKey(existing);
+  if (!key || key !== factKey(incoming) || existing.kind !== incoming.kind
+    || existing.threadId !== incoming.threadId
+    || existing.value.toLowerCase() === incoming.value.toLowerCase()) {
+    return { ok: false, reason: "not-conflicting" };
+  }
+  if (choice === "keep-existing") {
+    await reviewFact(sql, ownerId, incoming.factId, "reject");
+    if (existing.status !== "approved") {
+      await reviewFact(sql, ownerId, existing.factId, "approve");
+    }
+    return { ok: true, choice, fact: { ...existing, status: "approved" } };
+  }
+  const corrected = await reviewFact(sql, ownerId, existing.factId, "correct", incoming.value);
+  if (!corrected.ok) return { ok: false, reason: "not-conflicting" };
+  await reviewFact(sql, ownerId, incoming.factId, "reject");
+  return { ok: true, choice, fact: corrected.fact };
+}
+
+/**
+ * SM-08 checkpoints: named snapshots of one thread's Tier 1 facts and
+ * Tier 2 SSO (migration 202612280006_memory_checkpoints.sql). Restoring
+ * replaces the thread's memory with the snapshot; conversation turns
+ * are not rewound. Detected before use like the memory tables, so a
+ * hosted deployment without the migration reports unavailable instead
+ * of failing.
+ */
+export type MemoryCheckpoint = {
+  checkpointId: string;
+  threadId: string;
+  label: string;
+  factCount: number;
+  hasState: boolean;
+  createdAt: string;
+};
+
+type CheckpointSnapshot = {
+  version: 1;
+  capturedAt: string;
+  state: StructuredState | null;
+  facts: ExactFact[];
+};
+
+export async function hasCheckpointTable(sql: Sql): Promise<boolean> {
+  const rows = await sql.query<{ present: boolean }>(`
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.tables
+      WHERE table_schema = 'nexus' AND table_name = 'memory_checkpoints'
+    ) AS present
+  `);
+  return rows[0]?.present === true;
+}
+
+async function ownedThreadTitle(
+  sql: Sql,
+  ownerId: string,
+  threadId: string,
+): Promise<string | null> {
+  const rows = await sql.query<{ title: string }>(`
+    SELECT title FROM nexus.threads WHERE owner_id = $1 AND id = $2 AND NOT archived
+  `, [ownerId, threadId]);
+  return rows[0]?.title ?? null;
+}
+
+/** Snapshot one owned thread's memory. Null when the thread is not owned. */
+export async function createCheckpoint(
+  sql: Sql,
+  ownerId: string,
+  threadId: string,
+  label?: string,
+): Promise<MemoryCheckpoint | null> {
+  if ((await ownedThreadTitle(sql, ownerId, threadId)) === null) return null;
+  const memory = await loadThreadMemory(sql, ownerId, threadId);
+  const snapshot: CheckpointSnapshot = {
+    version: 1,
+    capturedAt: new Date().toISOString(),
+    state: memory.state,
+    facts: memory.facts,
+  };
+  const checkpoint: MemoryCheckpoint = {
+    checkpointId: randomUUID(),
+    threadId,
+    label: (label ?? "").trim().slice(0, 100) || "Checkpoint",
+    factCount: memory.facts.length,
+    hasState: memory.state !== null,
+    createdAt: snapshot.capturedAt,
+  };
+  await sql.query(`
+    INSERT INTO nexus.memory_checkpoints
+      (owner_id, checkpoint_id, thread_id, label, snapshot, fact_count, has_state)
+    VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+  `, [
+    ownerId, checkpoint.checkpointId, threadId, checkpoint.label,
+    JSON.stringify(snapshot), checkpoint.factCount, checkpoint.hasState,
+  ]);
+  return checkpoint;
+}
+
+type CheckpointRow = {
+  checkpoint_id: string;
+  thread_id: string;
+  label: string;
+  fact_count: number;
+  has_state: boolean;
+  created_at: string;
+};
+
+function rowToCheckpoint(row: CheckpointRow): MemoryCheckpoint {
+  return {
+    checkpointId: row.checkpoint_id,
+    threadId: row.thread_id,
+    label: row.label,
+    factCount: row.fact_count,
+    hasState: row.has_state,
+    createdAt: new Date(row.created_at).toISOString(),
+  };
+}
+
+/** Owner-scoped checkpoint list, newest first, optionally per thread. */
+export async function listCheckpoints(
+  sql: Sql,
+  ownerId: string,
+  threadId?: string,
+): Promise<MemoryCheckpoint[]> {
+  const rows = await sql.query<CheckpointRow>(`
+    SELECT checkpoint_id, thread_id, label, fact_count, has_state, created_at
+    FROM nexus.memory_checkpoints
+    WHERE owner_id = $1 AND ($2::uuid IS NULL OR thread_id = $2)
+    ORDER BY created_at DESC, checkpoint_id LIMIT 100
+  `, [ownerId, threadId ?? null]);
+  return rows.map(rowToCheckpoint);
+}
+
+export type RestoreCheckpointResult = {
+  checkpointId: string;
+  threadId: string;
+  restoredFacts: number;
+  restoredState: boolean;
+};
+
+/** Replace a thread's memory with a checkpoint snapshot (owner-scoped). */
+export async function restoreCheckpoint(
+  sql: Sql,
+  ownerId: string,
+  checkpointId: string,
+): Promise<RestoreCheckpointResult | null> {
+  const rows = await sql.query<{ thread_id: string; snapshot: CheckpointSnapshot }>(`
+    SELECT thread_id, snapshot FROM nexus.memory_checkpoints
+    WHERE owner_id = $1 AND checkpoint_id = $2
+  `, [ownerId, checkpointId]);
+  if (!rows[0]) return null;
+  const { thread_id: threadId, snapshot } = rows[0];
+  const facts = (snapshot.facts ?? []).filter((fact) =>
+    fact.threadId === threadId && isSafeMemoryText(fact.value)
+    && !hasSecretContext(fact.sourceExcerpt ?? ""));
+  await sql.query(
+    "DELETE FROM nexus.memory_facts WHERE owner_id = $1 AND thread_id = $2",
+    [ownerId, threadId],
+  );
+  for (const fact of facts) {
+    await sql.query(`
+      INSERT INTO nexus.memory_facts
+        (owner_id, thread_id, fact_id, kind, value, source_request_id,
+         source_role, source_excerpt, start_offset, end_offset, status,
+         supersedes_fact_id, extractor_version)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      ON CONFLICT (owner_id, fact_id) DO NOTHING
+    `, [
+      ownerId, threadId, fact.factId, fact.kind, fact.value,
+      fact.sourceRequestId, fact.sourceRole, fact.sourceExcerpt,
+      fact.startOffset, fact.endOffset, fact.status,
+      fact.supersedesFactId, fact.extractorVersion,
+    ]);
+  }
+  if (snapshot.state) {
+    await sql.query(`
+      INSERT INTO nexus.thread_state
+        (owner_id, thread_id, sso, state_version, estimated_tokens, token_budget)
+      VALUES ($1, $2, $3::jsonb, $4, 0, $5)
+      ON CONFLICT (owner_id, thread_id) DO UPDATE
+        SET sso = EXCLUDED.sso, state_version = EXCLUDED.state_version,
+            updated_at = now()
+    `, [
+      ownerId, threadId, JSON.stringify(snapshot.state),
+      memoryStateVersion, defaultTokenBudget,
+    ]);
+  } else {
+    await sql.query(
+      "DELETE FROM nexus.thread_state WHERE owner_id = $1 AND thread_id = $2",
+      [ownerId, threadId],
+    );
+  }
+  return {
+    checkpointId,
+    threadId,
+    restoredFacts: facts.length,
+    restoredState: snapshot.state !== null,
+  };
+}
+
+export async function deleteCheckpoint(
+  sql: Sql,
+  ownerId: string,
+  checkpointId: string,
+): Promise<boolean> {
+  const rows = await sql.query<{ checkpoint_id: string }>(`
+    DELETE FROM nexus.memory_checkpoints
+    WHERE owner_id = $1 AND checkpoint_id = $2 RETURNING checkpoint_id
+  `, [ownerId, checkpointId]);
+  return rows.length > 0;
+}
+
+/**
+ * SM-05 context-preserving model migration.
+ *
+ * A migration package carries a thread's Tier 2 SSO plus its approved
+ * (live, not superseded) Tier 1 facts, with provenance and a SHA-256
+ * checksum over the canonical package. Exporting never includes the
+ * owner id or unreviewed/rejected facts. Importing creates a new
+ * thread for the target model, re-homes the facts as approved with
+ * `context-migration-v1` provenance, remaps SSO source fact ids, and
+ * reports any SM-09 conflicts inside the package instead of hiding
+ * them. The target model is recorded as provenance; per-turn routing
+ * still chooses the serving model, so this preserves context across a
+ * model switch rather than pinning a model to the thread.
+ */
+export const migrationExtractorVersion = "context-migration-v1";
+
+export type MigratedFact = {
+  sourceFactId: string;
+  kind: FactKind;
+  value: string;
+  sourceExcerpt: string;
+  sourceRole: TurnRole;
+  extractorVersion: string;
+};
+
+export type ContextMigrationPackage = {
+  kind: "nexus-context-migration";
+  version: 1;
+  exportedAt: string;
+  targetModel: string | null;
+  source: { threadId: string; title: string };
+  state: StructuredState | null;
+  stateSource: "stored" | "distilled-on-export" | "none";
+  facts: MigratedFact[];
+  provenance: {
+    approvedFactCount: number;
+    sourceFactIds: string[];
+    extractorVersions: string[];
+  };
+  checksum: string;
+};
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+function packageChecksum(pkg: Omit<ContextMigrationPackage, "checksum">): string {
+  return createHash("sha256").update(canonical(pkg)).digest("hex");
+}
+
+/** Export SSO + approved facts of one owned thread as a migration package. */
+export async function buildMigrationPackage(
+  sql: Sql,
+  ownerId: string,
+  threadId: string,
+  targetModel?: string | null,
+): Promise<ContextMigrationPackage | null> {
+  const title = await ownedThreadTitle(sql, ownerId, threadId);
+  if (title === null) return null;
+  const memory = await loadThreadMemory(sql, ownerId, threadId);
+  const approved = liveFacts(memory.facts).filter((fact) => fact.status === "approved");
+  let state = memory.state;
+  let stateSource: ContextMigrationPackage["stateSource"] = state ? "stored" : "none";
+  if (!state) {
+    const turnRows = await sql.query<{ prompt: string; answer: string; request_id: string }>(`
+      SELECT prompt, answer, request_id FROM nexus.turns
+      WHERE owner_id = $1 AND thread_id = $2 ORDER BY seq
+    `, [ownerId, threadId]);
+    if (turnRows.length) {
+      const turns: MemoryTurn[] = turnRows.flatMap((row) => [
+        { role: "user" as const, text: row.prompt, requestId: row.request_id },
+        { role: "assistant" as const, text: row.answer, requestId: row.request_id },
+      ]);
+      state = distillThread(null, turns, approved);
+      stateSource = "distilled-on-export";
+    }
+  }
+  const facts: MigratedFact[] = approved.map((fact) => ({
+    sourceFactId: fact.factId,
+    kind: fact.kind,
+    value: fact.value,
+    sourceExcerpt: fact.sourceExcerpt,
+    sourceRole: fact.sourceRole,
+    extractorVersion: fact.extractorVersion,
+  }));
+  const unsigned: Omit<ContextMigrationPackage, "checksum"> = {
+    kind: "nexus-context-migration",
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    targetModel: targetModel?.trim().slice(0, 100) || null,
+    source: { threadId, title },
+    state,
+    stateSource,
+    facts,
+    provenance: {
+      approvedFactCount: facts.length,
+      sourceFactIds: facts.map((fact) => fact.sourceFactId),
+      extractorVersions: [...new Set(facts.map((fact) => fact.extractorVersion))],
+    },
+  };
+  return { ...unsigned, checksum: packageChecksum(unsigned) };
+}
+
+const factKinds = new Set<FactKind>([
+  "identifier", "number", "date", "name", "decision", "quoted", "path",
+]);
+
+export type MigrationPackageValidation =
+  | { ok: true; pkg: ContextMigrationPackage }
+  | { ok: false; reason: string };
+
+/** Validate an untrusted migration package, including its checksum. */
+export function validateMigrationPackage(input: unknown): MigrationPackageValidation {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return { ok: false, reason: "Package must be a JSON object." };
+  }
+  const pkg = input as ContextMigrationPackage;
+  if (pkg.kind !== "nexus-context-migration" || pkg.version !== 1) {
+    return { ok: false, reason: "Unsupported migration package kind or version." };
+  }
+  if (!Array.isArray(pkg.facts) || pkg.facts.length > 200) {
+    return { ok: false, reason: "Package facts must be a list of at most 200 facts." };
+  }
+  for (const fact of pkg.facts) {
+    if (!fact || !factKinds.has(fact.kind) || typeof fact.value !== "string"
+      || !fact.value.trim() || fact.value.length > 300
+      || !isSafeMemoryText(fact.value)
+      || hasSecretContext(fact.sourceExcerpt ?? "")) {
+      return { ok: false, reason: "Package contains an invalid or secret-like fact." };
+    }
+  }
+  if (pkg.state !== null && pkg.state !== undefined) {
+    const stateText = [
+      pkg.state.summary ?? "",
+      ...(pkg.state.goals ?? []),
+      ...(pkg.state.decisions ?? []),
+      ...(pkg.state.openQuestions ?? []),
+      ...(pkg.state.entities ?? []),
+    ].join("\n");
+    if (typeof pkg.state.summary !== "string" || hasSecretContext(stateText)) {
+      return { ok: false, reason: "Package state is invalid or secret-like." };
+    }
+  }
+  const { checksum, ...unsigned } = pkg;
+  if (typeof checksum !== "string" || checksum !== packageChecksum(unsigned)) {
+    return { ok: false, reason: "Package checksum does not match its contents." };
+  }
+  return { ok: true, pkg };
+}
+
+export type ImportMigrationResult =
+  | {
+      ok: true;
+      threadId: string;
+      title: string;
+      targetModel: string | null;
+      importedFacts: number;
+      restoredState: boolean;
+      conflicts: FactConflict[];
+      provenance: ContextMigrationPackage["provenance"] & { sourceThreadId: string };
+    }
+  | { ok: false; reason: string };
+
+/** Import a validated package into a new owned thread for the target model. */
+export async function importMigrationPackage(
+  sql: Sql,
+  ownerId: string,
+  input: unknown,
+  options?: { title?: string; targetModel?: string | null },
+): Promise<ImportMigrationResult> {
+  const validation = validateMigrationPackage(input);
+  if (!validation.ok) return validation;
+  const pkg = validation.pkg;
+  const threadId = randomUUID();
+  const title = (options?.title ?? "").trim().slice(0, 100)
+    || `Migrated: ${pkg.source?.title ?? "conversation"}`.slice(0, 100);
+  await sql.query(
+    "INSERT INTO nexus.threads (id, owner_id, title) VALUES ($1, $2, $3)",
+    [threadId, ownerId, title],
+  );
+  const remapped = new Map<string, string>();
+  const imported: ExactFact[] = [];
+  for (const fact of pkg.facts) {
+    const factId = `fact-${createHash("sha256")
+      .update([ownerId, threadId, fact.kind, fact.value.toLowerCase(), fact.sourceFactId].join("\0"))
+      .digest("hex").slice(0, 24)}`;
+    remapped.set(fact.sourceFactId, factId);
+    const record: ExactFact = {
+      factId,
+      ownerId,
+      threadId,
+      kind: fact.kind,
+      value: fact.value,
+      sourceRequestId: null,
+      sourceRole: fact.sourceRole === "assistant" ? "assistant" : "user",
+      sourceExcerpt: (fact.sourceExcerpt ?? "").slice(0, 300),
+      startOffset: 0,
+      endOffset: fact.value.length,
+      status: "approved",
+      supersedesFactId: null,
+      extractorVersion: migrationExtractorVersion,
+    };
+    imported.push(record);
+    await sql.query(`
+      INSERT INTO nexus.memory_facts
+        (owner_id, thread_id, fact_id, kind, value, source_request_id,
+         source_role, source_excerpt, start_offset, end_offset, status,
+         supersedes_fact_id, extractor_version)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      ON CONFLICT (owner_id, fact_id) DO NOTHING
+    `, [
+      ownerId, threadId, record.factId, record.kind, record.value,
+      null, record.sourceRole, record.sourceExcerpt,
+      record.startOffset, record.endOffset, record.status,
+      null, record.extractorVersion,
+    ]);
+  }
+  let restoredState = false;
+  if (pkg.state) {
+    const state: StructuredState = {
+      ...pkg.state,
+      version: memoryStateVersion,
+      sourceFactIds: (pkg.state.sourceFactIds ?? [])
+        .map((id) => remapped.get(id))
+        .filter((id): id is string => Boolean(id)),
+      updatedAt: new Date().toISOString(),
+    };
+    await sql.query(`
+      INSERT INTO nexus.thread_state
+        (owner_id, thread_id, sso, state_version, estimated_tokens, token_budget)
+      VALUES ($1, $2, $3::jsonb, $4, 0, $5)
+    `, [ownerId, threadId, JSON.stringify(state), memoryStateVersion, defaultTokenBudget]);
+    restoredState = true;
+  }
+  return {
+    ok: true,
+    threadId,
+    title,
+    targetModel: options?.targetModel?.trim().slice(0, 100) || pkg.targetModel || null,
+    importedFacts: imported.length,
+    restoredState,
+    conflicts: detectFactConflicts(imported),
+    provenance: { ...pkg.provenance, sourceThreadId: pkg.source.threadId },
+  };
+}
+
+/** SM-05 in one step: export a thread's context and import it as a new thread. */
+export async function migrateThreadContext(
+  sql: Sql,
+  ownerId: string,
+  threadId: string,
+  targetModel?: string | null,
+  title?: string,
+): Promise<ImportMigrationResult | null> {
+  const pkg = await buildMigrationPackage(sql, ownerId, threadId, targetModel);
+  if (!pkg) return null;
+  return importMigrationPackage(sql, ownerId, pkg, { title, targetModel });
 }
