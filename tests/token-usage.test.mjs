@@ -6,6 +6,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { generateCode } from "../src/lib/server/providers.ts";
 import {
   calibrationTokensPerChar,
+  checkTokenBudgetBlock,
+  evaluateTokenBudgetBlock,
+  purgeExpiredUsageEvents,
+  usageRetentionDays,
   createCalibratedTokenMonitor,
   dailyTokenBudget,
   defaultDailyTokenBudget,
@@ -113,6 +117,7 @@ async function usageDatabase(withMigration = true) {
   await pg.exec(await readFile(new URL("202612090001_nexus_workspace.sql", migrations), "utf8"));
   if (withMigration) {
     await pg.exec(await readFile(new URL("202612280007_token_usage.sql", migrations), "utf8"));
+    await pg.exec(await readFile(new URL("202612290008_usage_retention.sql", migrations), "utf8"));
   }
   return pg;
 }
@@ -321,4 +326,86 @@ test("SM-04 Slice 4 monitor is the default before the hosted migration", async (
   const pg = await usageDatabase(false);
   const sql = { query: async (text, params) => (await pg.query(text, params)).rows };
   assert.equal(await readCalibratedTokenMonitor(sql, randomUUID()), defaultTokenMonitor);
+});
+
+test("SM-04 Slice 5 block triggers only at 100% of measured budget", () => {
+  const summary = (ratio, available = true) => ({
+    available, windowHours: 24,
+    inputTokens: available ? 400 : null, outputTokens: available ? 80 : null,
+    totalTokens: available ? 480 : null,
+    measuredDispatches: available ? 2 : null, unknownDispatches: available ? 1 : null,
+    budgetTokens: 480, ratio, warning: ratio !== null && ratio >= 0.8, byModel: [],
+  });
+  assert.equal(evaluateTokenBudgetBlock(summary(0.99)).blocked, false);
+  const atLimit = evaluateTokenBudgetBlock(summary(1));
+  assert.equal(atLimit.blocked, true);
+  assert.match(atLimit.message, /daily token budget has been reached/);
+  assert.match(atLimit.message, /documents and memory remain available/);
+  assert.equal(evaluateTokenBudgetBlock(summary(1.5)).blocked, true);
+  // Unavailable usage (migration absent) never blocks.
+  assert.equal(evaluateTokenBudgetBlock(summary(null, false)).blocked, false);
+});
+
+test("SM-04 Slice 5 check blocks over-budget owner, graceful before migration", async () => {
+  const pg = await usageDatabase();
+  const owner = randomUUID();
+  const thread = randomUUID();
+  await pg.query("INSERT INTO nexus.accounts (id, email) VALUES ($1, $2)",
+    [owner, "block@example.test"]);
+  await pg.query("INSERT INTO nexus.threads (id, owner_id, title) VALUES ($1, $2, 'Block')",
+    [thread, owner]);
+  await asOwner(pg, owner, (sql) => recordUsageEvents(sql, owner, thread, randomUUID(), [
+    event(0), // 120 measured tokens
+  ]));
+  const under = await asOwner(pg, owner, (sql) =>
+    checkTokenBudgetBlock(sql, owner, { NEXUS_DAILY_TOKEN_BUDGET: "200" }));
+  assert.equal(under.blocked, false);
+  const over = await asOwner(pg, owner, (sql) =>
+    checkTokenBudgetBlock(sql, owner, { NEXUS_DAILY_TOKEN_BUDGET: "120" }));
+  assert.equal(over.blocked, true);
+  assert.equal(over.totalTokens, 120);
+
+  const bare = await usageDatabase(false);
+  const sql = { query: async (text, params) => (await bare.query(text, params)).rows };
+  const unavailable = await checkTokenBudgetBlock(sql, randomUUID(), {});
+  assert.equal(unavailable.blocked, false);
+  assert.equal(unavailable.available, false);
+});
+
+test("SM-04 Slice 5 purge deletes only own events older than 90 days", async () => {
+  assert.equal(usageRetentionDays, 90);
+  const pg = await usageDatabase();
+  const ownerA = randomUUID();
+  const ownerB = randomUUID();
+  const threadA = randomUUID();
+  const threadB = randomUUID();
+  await pg.query("INSERT INTO nexus.accounts (id, email) VALUES ($1, $2), ($3, $4)",
+    [ownerA, "purge-a@example.test", ownerB, "purge-b@example.test"]);
+  await pg.query("INSERT INTO nexus.threads (id, owner_id, title) VALUES ($1, $2, 'A'), ($3, $4, 'B')",
+    [threadA, ownerA, threadB, ownerB]);
+  // Owner A: one old, one recent. Owner B: one old (must survive A's purge).
+  await asOwner(pg, ownerA, (sql) => recordUsageEvents(sql, ownerA, threadA, randomUUID(), [event(0)]));
+  await asOwner(pg, ownerA, (sql) => recordUsageEvents(sql, ownerA, threadA, randomUUID(), [event(0)]));
+  await asOwner(pg, ownerB, (sql) => recordUsageEvents(sql, ownerB, threadB, randomUUID(), [event(0)]));
+  await pg.query(
+    "UPDATE nexus.model_usage_events SET created_at = now() - interval '91 days' WHERE id = (SELECT min(id) FROM nexus.model_usage_events WHERE owner_id = $1)",
+    [ownerA]);
+  await pg.query(
+    "UPDATE nexus.model_usage_events SET created_at = now() - interval '120 days' WHERE owner_id = $1",
+    [ownerB]);
+
+  const deleted = await asOwner(pg, ownerA, (sql) => purgeExpiredUsageEvents(sql, ownerA));
+  assert.equal(deleted, 1);
+  const remainingA = await asOwner(pg, ownerA, (sql) => sql.query(
+    "SELECT id FROM nexus.model_usage_events"));
+  assert.equal(remainingA.length, 1);
+  const remainingB = await asOwner(pg, ownerB, (sql) => sql.query(
+    "SELECT id FROM nexus.model_usage_events"));
+  assert.equal(remainingB.length, 1);
+
+  // Idempotent second run, and graceful no-op before the migration.
+  assert.equal(await asOwner(pg, ownerA, (sql) => purgeExpiredUsageEvents(sql, ownerA)), 0);
+  const bare = await usageDatabase(false);
+  const sql = { query: async (text, params) => (await bare.query(text, params)).rows };
+  assert.equal(await purgeExpiredUsageEvents(sql, randomUUID()), 0);
 });

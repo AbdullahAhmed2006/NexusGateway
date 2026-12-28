@@ -41,8 +41,12 @@ export type DispatchUsageEvent = {
 /** Daily token budget (SM-04). Default 200k tokens/day, env-configurable. */
 export const defaultDailyTokenBudget = 200_000;
 
-/** Warn at 80% of the daily budget; block new model calls at 100% (later slice). */
+/** Warn at 80% of the daily budget; block new model calls at 100% (Slice 5). */
 export const usageWarningThreshold = 0.8;
+export const usageBlockThreshold = 1.0;
+
+/** Detailed usage events are kept 90 days; daily aggregates indefinite. */
+export const usageRetentionDays = 90;
 
 export function dailyTokenBudget(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.NEXUS_DAILY_TOKEN_BUDGET;
@@ -155,8 +159,8 @@ export type TokenUsageSummary = {
  * (unknown is not zero). When the hosted migration has not been
  * applied yet, available is false and numeric totals are null,
  * never fake zeros. Budget defaults to 200k tokens/day
- * (env-configurable); warning at 80%. Enforcement (100% block)
- * is a later slice, this summary only reports.
+ * (env-configurable); warning at 80%. This summary only reports;
+ * Slice 5 enforcement lives in checkTokenBudgetBlock below.
  */
 export async function readTokenUsage(
   sql: Sql,
@@ -310,4 +314,88 @@ export async function readCalibratedTokenMonitor(
     inputChars: Number(row?.input_chars ?? 0),
   });
   return createCalibratedTokenMonitor({ tokensPerChar });
+}
+
+/**
+ * SM-04 Slice 5: 100% daily-budget block + 90-day retention purge.
+ *
+ * Enforcement is soft and honest: it blocks only new model dispatch,
+ * and only on measured usage. When the hosted migration has not been
+ * applied yet (available: false) or the usage read fails, nothing is
+ * blocked — unknown usage must never lock an owner out. Documents,
+ * memory and non-model tasks stay accessible; the caller only checks
+ * this when a turn actually needs a model call.
+ */
+export type TokenBudgetBlock = {
+  blocked: boolean;
+  available: boolean;
+  ratio: number | null;
+  totalTokens: number | null;
+  budgetTokens: number;
+  message: string | null;
+};
+
+export function evaluateTokenBudgetBlock(summary: TokenUsageSummary): TokenBudgetBlock {
+  const blocked = summary.available
+    && summary.ratio !== null
+    && summary.ratio >= usageBlockThreshold;
+  return {
+    blocked,
+    available: summary.available,
+    ratio: summary.ratio,
+    totalTokens: summary.totalTokens,
+    budgetTokens: summary.budgetTokens,
+    message: blocked
+      ? `Your daily token budget has been reached (${summary.totalTokens} of ${summary.budgetTokens} tokens used in the last 24 hours). New model calls are paused until usage drops below the budget; your documents and memory remain available.`
+      : null,
+  };
+}
+
+export async function checkTokenBudgetBlock(
+  sql: Sql,
+  ownerId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<TokenBudgetBlock> {
+  try {
+    return evaluateTokenBudgetBlock(await readTokenUsage(sql, ownerId, env));
+  } catch {
+    // Graceful: a usage-read failure never blocks model calls.
+    return {
+      blocked: false,
+      available: false,
+      ratio: null,
+      totalTokens: null,
+      budgetTokens: dailyTokenBudget(env),
+      message: null,
+    };
+  }
+}
+
+/**
+ * Retention purge (scheduled-safe helper): delete this owner's
+ * detailed usage events older than the retention window (default
+ * 90 days) and return how many rows were deleted. Owner-scoped both
+ * by the explicit owner_id filter and by the access_own RLS policy,
+ * so one owner's purge can never touch another owner's events.
+ * Daily aggregates, when added, live separately and are kept
+ * indefinite — this helper only removes detailed events. No-ops (0)
+ * before the hosted migration; the DELETE grant itself ships in
+ * migration 202612290008, which an admin applies hosted.
+ */
+export async function purgeExpiredUsageEvents(
+  sql: Sql,
+  ownerId: string,
+  retentionDays: number = usageRetentionDays,
+): Promise<number> {
+  const days = Number.isInteger(retentionDays) && retentionDays > 0
+    ? retentionDays
+    : usageRetentionDays;
+  if (!(await hasUsageTable(sql))) return 0;
+  const rows = await sql.query<{ id: number }>(`
+    DELETE FROM nexus.model_usage_events
+    WHERE owner_id = $1
+      AND created_at < now() - ($2 || ' days')::interval
+    RETURNING id
+  `, [ownerId, String(days)]);
+  return rows.length;
 }
