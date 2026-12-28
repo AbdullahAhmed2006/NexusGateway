@@ -7,6 +7,7 @@ import { hasDocumentChunks, searchDocumentChunks } from "./document-index";
 import { excerptWithLocation, hasDocumentLifecycle } from "./documents";
 import type { Sql } from "./db";
 import { HttpError } from "./http";
+import { recordTurnMemory } from "./memory";
 import { modelCallsPerDay, permitsRemote, readRoutingPreference } from "./provider-policy";
 import { codeInputFits, generateCode, hasConfiguredModel, ProviderFailure, selectCodeProvider } from "./providers";
 import type { CodeProvider } from "./providers";
@@ -308,6 +309,12 @@ export async function finishTurn(job: Reservation) {
         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb)
         RETURNING request_id, prompt, answer, trace, results, created_at
       `, [ownerId, threadId, requestId, prompt, output.answer, JSON.stringify(output.trace), JSON.stringify(output.results)]);
+      // SM-02/SM-03: record exact facts for this turn and refresh the
+      // thread SSO past the 80% token-budget trigger. No-op until the
+      // memory migration is applied (see hasMemoryTables).
+      await recordTurnMemory(sql, {
+        ownerId, threadId, requestId, prompt, answer: output.answer,
+      });
       await sql.query("UPDATE nexus.turn_jobs SET state = 'complete', model_calls = $4 WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3", [ownerId, threadId, requestId, callsUsed]);
       return turn;
     });
