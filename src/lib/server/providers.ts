@@ -185,6 +185,15 @@ export async function selectCodeProvider(allowRemote: boolean, input: string, ex
   return chooseCodeProvider(profiles().map(({ adapter }) => adapter), allowRemote, ping, exclude);
 }
 
+// Release readiness is about whether a model service is configured for
+// the deployment, not about any one user's external-provider consent
+// (that stays per-user, default off). A configured provider pool or a
+// reachable Ollama profile (local or external) makes the service ready.
+export async function modelServiceReady() {
+  if (poolConfigured()) return true;
+  return Boolean(await selectCodeProvider(true, "release check"));
+}
+
 export function hasConfiguredModel(allowRemote: boolean) {
   if (profiles().some(({ adapter }) => adapter && (allowRemote || adapter.entry.environment !== "external"))) {
     return true;

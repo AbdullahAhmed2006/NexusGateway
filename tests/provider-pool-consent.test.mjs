@@ -32,3 +32,12 @@ test("IR-03 consent binding covers the pool and snapshot stays masked", () => {
   assert.equal(gemini.keys.length, 2);
   assert.match(gemini.keys[0].maskedKeyId, /^gemini-1-[0-9a-f]{8}$/);
 });
+
+test("release readiness counts a configured pool without user consent", async () => {
+  // Regression: hosted /api/ready stayed false with Gemini/Groq keys set
+  // because the check used selectCodeProvider(false), which excludes the
+  // external pool. Readiness is deployment-level; per-user consent above
+  // still gates actual dispatch.
+  assert.equal(await providers.selectCodeProvider(false, "release check"), null);
+  assert.equal(await providers.modelServiceReady(), true);
+});
