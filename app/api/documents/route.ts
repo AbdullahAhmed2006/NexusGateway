@@ -3,12 +3,12 @@ import { currentConsents, lockOwner } from "@/src/lib/server/consent";
 import { forOwner } from "@/src/lib/server/db";
 import { deleteDocumentChunks, hasDocumentChunks, replaceDocumentChunks } from "@/src/lib/server/document-index";
 import { hasDocumentLifecycle, verifiedCleanupReport } from "@/src/lib/server/documents";
+import { ingestDocumentFile, maxDocumentBytes } from "@/src/lib/server/document-ingestion";
 import { body, handle, HttpError, privateJson, sameOrigin, uuid } from "@/src/lib/server/http";
 import { requireSession } from "@/src/lib/server/session";
 import type { DocumentRecord } from "@/src/lib/types";
 
 export const dynamic = "force-dynamic";
-const maximum = 256 * 1024;
 
 const recordColumns = (lifecycle: boolean, chunks = false) => {
   const indexed = chunks
@@ -41,22 +41,16 @@ export function POST(request: Request) {
   return handle(async () => {
     sameOrigin(request);
     const { owner_id: ownerId } = await requireSession();
-    if (Number(request.headers.get("content-length")) > maximum + 16_384) {
-      throw new HttpError(413, "Choose a text or Markdown file up to 256 KB.");
+    if (Number(request.headers.get("content-length")) > maxDocumentBytes + 16_384) {
+      throw new HttpError(413, "Document is larger than the 5 MB ingestion limit.");
     }
     const form = await request.formData().catch(() => null);
     const file = form?.get("document");
-    if (!(file instanceof File) || !/\.(txt|md)$/i.test(file.name) || file.size < 1 || file.size > maximum) {
-      throw new HttpError(400, "Choose a text or Markdown file up to 256 KB.");
-    }
+    if (!(file instanceof File)) throw new HttpError(400, "Choose a document file up to 5 MB.");
     if (form?.get("rights") !== "yes") throw new HttpError(400, "Confirm that you have the right to upload this file.");
-    let content: string;
-    try {
-      content = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-      if (!content.trim() || content.includes("\0")) throw new Error("Invalid document");
-    } catch {
-      throw new HttpError(400, "Upload a non-empty UTF-8 text or Markdown file.");
-    }
+    const ingested = await ingestDocumentFile(file);
+    if (!ingested.ok) throw new HttpError(ingested.status, ingested.error);
+    const content = ingested.content;
     const document = await forOwner(ownerId, async (sql) => {
       await lockOwner(sql, ownerId);
       const consent = await currentConsents(sql, ownerId);

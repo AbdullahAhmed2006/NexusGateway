@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  batches,
+  extractPdfText,
+  ingestDocumentFile,
+  maxDocumentBytes,
+  validateDocumentFile,
+} from "../src/lib/server/document-ingestion.ts";
+
+test("VR-01 accepts large text/source files beyond the old 256 KB limit", async () => {
+  const content = "large document line\n".repeat(30000);
+  assert.ok(content.length > 256 * 1024);
+  const result = await ingestDocumentFile(new File([content], "large.ts"));
+  assert.equal(result.ok, true);
+  assert.equal(result.kind, "text");
+  assert.equal(result.content.length, content.length);
+});
+
+test("VR-01 rejects unsupported and oversized files clearly", () => {
+  assert.match(validateDocumentFile("archive.zip", 10).error, /Unsupported file type/);
+  const oversized = validateDocumentFile("notes.txt", maxDocumentBytes + 1);
+  assert.equal(oversized.status, 413);
+  assert.match(oversized.error, /5 MB/);
+});
+
+test("VR-01 extracts text-based PDF and rejects scanned/encrypted PDF clearly", async () => {
+  const pdf = "%PDF-1.4\n1 0 obj <<>> stream\nBT (Nexus Gateway VR-01) Tj [(Large) 10 ( file)] TJ ET\nendstream endobj\n%%EOF";
+  assert.match(extractPdfText(new TextEncoder().encode(pdf)), /Nexus Gateway VR-01/);
+  const scanned = await ingestDocumentFile(new File(["%PDF-1.4\n%%EOF"], "scan.pdf"));
+  assert.equal(scanned.ok, false);
+  assert.match(scanned.error, /No extractable text/);
+  const encrypted = await ingestDocumentFile(new File(["%PDF-1.4 /Encrypt %%EOF"], "locked.pdf"));
+  assert.equal(encrypted.ok, false);
+  assert.match(encrypted.error, /Encrypted PDFs/);
+});
+
+test("VR-01 chunk writes are batched", () => {
+  assert.deepEqual(batches([1,2,3,4,5], 2), [[1,2],[3,4],[5]]);
+});

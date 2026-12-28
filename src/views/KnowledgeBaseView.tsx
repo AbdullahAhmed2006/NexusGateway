@@ -71,10 +71,10 @@ export function KnowledgeBaseView({ onNavigate }: { onNavigate: (view: View) => 
         {message && <Notice tone="success">{message}</Notice>}
         <section className="space-y-4 rounded-2xl border border-white/[0.08] bg-surface p-5">
           <h2 className="flex items-center gap-2 text-lg font-semibold"><UploadCloud className="text-indigo-300" size={20} /> Upload a document</h2>
-          <p className="text-sm text-zinc-400">Upload UTF-8 text or Markdown up to 256 KB. Manage ingestion and indexing permissions in Privacy.</p>
+          <p className="text-sm text-zinc-400">Upload UTF-8 text, Markdown, source code, or text-based PDF up to 5 MB. Scanned or encrypted PDFs are rejected. Manage ingestion and indexing permissions in Privacy.</p>
           <form onSubmit={upload} className="space-y-4">
             <label className="block text-sm">Document file
-              <input className={fieldClass} type="file" accept=".txt,.md" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+              <input className={fieldClass} type="file" accept=".txt,.md,.pdf,.ts,.tsx,.js,.jsx,.mjs,.json,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.html,.css,.sql,.yml,.yaml" required onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
             </label>
             <label className="flex items-start gap-2 text-sm text-zinc-300">
               <input type="checkbox" className="mt-0.5 size-4 accent-indigo-400" checked={rights} onChange={(event) => setRights(event.target.checked)} required />
