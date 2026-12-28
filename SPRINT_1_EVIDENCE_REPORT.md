@@ -1,8 +1,48 @@
-# Nexus Gateway release verification
+# Nexus Gateway Sprint 1–3 evidence report
 
-## Current status
+Filename retained from the Sprint 1 report; content now covers Sprints 1–3.
+Last reconciled against `master` at `06f1e9f` (merge of PR #16,
+28 December 2026).
+
+## Sprint 1–3 status at `06f1e9f`
+
+- **Tests:** `npm test` — **94/94 passing** on master `06f1e9f`
+  (17 test files under `tests/`). TypeScript and production build were
+  reported clean on the merged tree through PR #14, with PRs #15–#16
+  adding the token-usage tests that bring the suite to 94. The local
+  `verify:sprint1` suite was last reported at 18/18 groups (PRs #9–#10).
+  These are local/synthetic results, not hosted production evidence.
+- **Merged:** PRs #1–#12 and #14–#16 (see traceability table below).
+  PR #13 was closed unmerged and replaced by the rebased PR #14; it is
+  not part of master. Anything merged after `06f1e9f` is outside this
+  report until it is reconciled again.
+- **Not yet production:** hosted migrations `202612280001`–`202612280007`
+  (including `202612280006_memory_checkpoints.sql` and
+  `202612280007_token_usage.sql`), Supabase custom SMTP and email
+  templates, live Google/GitHub OAuth, an HTTPS host for the approved
+  model, `verify:hosted`, and the hosted browser matrix remain pending —
+  see `docs/production-readiness-checklist.md`. Code detects the missing
+  hosted tables/columns and falls back or reports unavailable rather
+  than faking data.
+- **Honest limits** are listed in their own section below; in short: no
+  trained routing SLM (ML-01 dataset still draft, ML-02/ML-03 not done),
+  memory extraction is deterministic/extractive (no LLM summarisation
+  claim), VR-02 vectors are a local hashed lexical vector (not
+  all-MiniLM/ChromaDB/pgvector), the provider pool is mock-tested only
+  (no real provider keys exercised), and SM-04 token usage covers
+  measured Ollama dispatches only with enforcement/UI slices still to
+  land.
+
+## Current status (Sprint 1 baseline, historical)
 
 Reviewed against the 19 Sprint 1 stories and 21 implementation tasks in Jira. The `nexus-gateway` Vercel project uses Next.js on Node.js 24 with Supabase PostgreSQL and Auth and an Upstash Redis instance in the Mumbai region. The five SQL migrations were applied. A scoped `nexus_runtime` connection negotiated TLS 1.3 and could query documents only after entering the owner-scoped role. The loopback workspace uses Next.js 16.5.1, Node.js 24.14.0, PGlite and Ollama 0.40.6.
+
+> Update at `06f1e9f`: the five applied migrations are the
+> `20261115…`/`202612090001`–`…0004` set. Seven further migrations
+> (`202612280001`–`202612280007`) exist in the repo and are applied by
+> local PGlite, but still need a migration administrator on hosted
+> Supabase before hosted OTP columns, document lifecycle/chunks/vectors,
+> memory, checkpoints and token usage activate there.
 
 On 12 December 2026 a protected Vercel deployment passed hosted password sign-in for two confirmed test accounts, protected conversation and document access, ordered SSE, and idempotent replay. It denied anonymous conversation access and disabled the demo inbox. `/api/ready` returned `503`. Custom mail delivery, Google and GitHub OAuth, and an HTTPS endpoint for the approved model remain pending. Public production is pending. [Protected Vercel deployment](https://vercel.com/abdullahaa1516-6820s-projects/nexus-gateway/ERutepuVyhZ6XoDaNjvGXndZcjdL)
 
@@ -90,3 +130,115 @@ The selected slice contains eight of the 15 stories and seven corresponding impl
 | SCRUM-86 UI-06 | Durable reservation and replay using the same request ID. An edited prompt opens a new run. Model allowances do not increment for replay. | Hosted disconnect, quota and retry verification. Wallet billing remains outside the slice. |
 
 Implementation tasks included SCRUM-26, SCRUM-29, SCRUM-30, SCRUM-31, SCRUM-32, SCRUM-33 and SCRUM-46. Benchmarked routing by free and Pro cost, held-out model accuracy, Redis Streams worker dispatch, and advanced fact memory remain outside this slice.
+
+## Sprint 2–3 delivery since the slice above
+
+The "Sprint 2 delivery slice" section above is the earlier baseline and is
+superseded by the merged work below (all on master at `06f1e9f`):
+
+- **Routing (IR):** IR-01 rule classifier with a 72-case synthetic
+  evaluation (72/72, regression guard — not an ML accuracy claim);
+  IR-02 parallel dispatch of independent plan steps with dependency
+  ordering and failure isolation; IR-03 provider pool (Gemini/Groq/
+  OpenRouter registry, least-loaded key scheduling, fair queue, bounded
+  retries, consent-gated, masked key ids — mock-tested only, inert with
+  no keys configured); IR-08 provider-failure recovery and consent-gated
+  provider selection extracted and unit-tested with simulated failures.
+- **Memory (SM):** SM-02 Tier 1 verbatim exact-fact extraction with
+  grounding check and secret filtering; SM-03 Tier 2 extractive
+  Structured State Object refreshed at 80% of the token budget; SM-07
+  fact correction/approval (corrections supersede, provenance kept);
+  SM-05 checksummed context export/import for model migration; SM-08
+  memory checkpoints (create/list/restore/delete; memory state only,
+  turns are not rewound); SM-09 labelled-fact conflict resolution;
+  SM-04 Slices 1–2 measured token-usage capture/persist and the
+  `tokenUsage` usage API (unknown counts stay null, replays do not
+  double-count). NFR-03 long-conversation benchmark: synthetic
+  100 sessions × 35 turns, extraction/recall 500/500, 0 secret leaks,
+  0 stale corrections.
+- **Documents (VR):** VR-01 large-file ingestion up to a visible 5 MB
+  limit (text/Markdown/source/text-based PDF; unsupported, oversized,
+  encrypted and scanned/compressed PDFs rejected clearly — no OCR);
+  VR-02 hybrid BM25 + local hashed-vector retrieval (synthetic fixture
+  Recall@5: main 1.000, paraphrase 0.923 hybrid vs 0.769 BM25-only, with
+  the true-synonym miss reported, not hidden); VR-05 document removal
+  lifecycle; VR-07 owner-checked citation preview by chunk ID.
+- **NFR verification:** NFR-02 local routing-latency benchmark
+  (1,000 deterministic samples, p95 ≈ 0.005 ms against a 50 ms local
+  bound — not a hosted/load p95), NFR-04 module inventory/import map,
+  NFR-05 trace diagnostics excluding prompt/answer/content/secrets
+  (`docs/nfr-verification.md`). Accessibility basics: skip link,
+  aria-live announcements, visible focus, reduced motion.
+- **Auth:** typed 6-digit email OTP with resend and confirmation-link
+  fallback (hosted delivery still needs custom SMTP + template).
+
+## Pull-request traceability (master at `06f1e9f`)
+
+Each member's work landed from their own GitHub account. "Tests" is the
+suite size reported in that PR; the cumulative suite at `06f1e9f` is
+94/94. Jira status is tracked separately — a merged PR is code evidence,
+not by itself a Jira Done claim.
+
+| PR | Merge | Author | Scope | Evidence / limit |
+| --- | --- | --- | --- | --- |
+| #1 | `b23d959` | AbdullahAhmed2006 | SCRUM-9 typed email OTP, prototype gating, router tests | 9/9 tests, verify:sprint1 16/16 local; hosted OTP needs SMTP + template + migration |
+| #2 | `98e905e` | AbdullahAhmed2006 | IR-02 parallel dispatch, IR-01 eval, VR-05/VR-07, accessibility | 23/23 tests, IR-01 synthetic 72/72, verify:sprint1 17/17; hosted migration `…0002` pending |
+| #3 | `229c090` | AbdullahAhmed2006 | SCRUM-88 VR-02 chunk index + BM25, production checklist | 27/27 tests, synthetic Recall@5 1.000; no embeddings/ChromaDB claim then |
+| #4 | `b515589` | syedhuzaifa62 | SCRUM-79/81 SM-02/SM-03 two-tier memory foundation | Deterministic extractive memory, migration `…0004`; no LLM extraction claim, hosted migration pending |
+| #5 | `b338f2d` | syedhuzaifa62 | SCRUM-57/77 provider-failure recovery tests | 43/43 tests, verify:sprint1 17/17; simulated failures only |
+| #6 | `e4cfd0b` | syedhuzaifa62 | SCRUM-16 provider-selection tests | 47/47 tests, verify:sprint1 17/17; real Ollama endpoint not exercised |
+| #7 | `78a49cd` | syedhuzaifa62 | SCRUM-99 NFR-03 long-conversation benchmark | Synthetic 500/500 extraction/recall, 0 leaks; extractive memory only |
+| #8 | `392d6e8` | syedhuzaifa62 | SCRUM-87 VR-01 large-file ingestion (5 MB) | 47/47 tests, verify:sprint1 17/17; PDF is uncompressed-text extraction, no OCR |
+| #9 | `1c594e5` | AbdullahAhmed2006 | SCRUM-80 SM-07 fact correction/approval | 44/44 tests, verify:sprint1 18/18; API unavailable on hosted until `…0004` |
+| #10 | `e2390c4` | syedhuzaifa62 | SCRUM-66/68/70 NFR-02/04/05 verification | 55/55 tests, verify:sprint1 18/18; local deterministic only, no hosted/load claim |
+| #11 | `f108f69` | AbdullahAhmed2006 | SCRUM-88 VR-02 hybrid BM25 + hashed-vector retrieval | 62/62 tests, paraphrase Recall@5 0.923 synthetic; not MiniLM/ChromaDB/pgvector, migration `…0005` hosted pending |
+| #12 | `0729868` | AbdullahAhmed2006 | IR-03 provider pool, multi-provider routing | 72/72 tests incl. 17 mock-provider tests; no real provider keys tested, in-memory per instance |
+| #13 | — closed, not merged | AbdullahAhmed2006 | SM-05/SM-08/SM-09 (first attempt) | Closed due to conflict; replaced by rebased PR #14 — do not cite as merged |
+| #14 | `eb439b5` | AbdullahAhmed2006 | SM-05 context migration, SM-08 checkpoints, SM-09 conflicts | 85/85 tests, tsc/build clean; migration `…0006` checkpoints, hosted pending |
+| #15 | `7c3890c` | umarwritescode07 | SCRUM-82 SM-04 Slice 1 token-usage capture/persist | Migration `…0007`; measured Ollama counts only, unknown ≠ zero, hosted pending |
+| #16 | `06f1e9f` | umarwritescode07 | SCRUM-82 SM-04 Slice 2 usage API `tokenUsage` | Suite reaches 94/94; pre-migration API reports `available: false`, null totals |
+
+## Honest limits (what is NOT claimed at `06f1e9f`)
+
+- **Production/hosted:** public production is not live. Hosted migrations
+  `202612280001`–`202612280007`, custom SMTP + `{{ .Token }}` template,
+  live Google/GitHub OAuth sign-in, HTTPS model host, deployment
+  protection removal, `verify:hosted` and the full browser matrix are
+  pending (checklist). Earlier hosted evidence was a protected Vercel
+  deployment with `/api/ready` returning `503`.
+- **ML:** no trained routing SLM exists. IR-01 is a rule classifier
+  (synthetic 72/72). ML-01's 100-record pilot is synthetic draft data
+  with 0 human-reviewed records and is not in the repo; AI-assisted
+  review does not count toward the 5,000 human-reviewed target. ML-02
+  splits/baselines and ML-03 QLoRA training/serving are not done, and
+  the GPU/host decision is still open — no SLM accuracy/latency claim.
+- **Memory:** SM-02/SM-03 extraction is deterministic and extractive
+  (verbatim facts + extractive state object, chars/4 token estimate
+  labelled as an estimate); no LLM extraction/summarisation quality is
+  claimed. Checkpoints restore memory state only, not conversation
+  turns. Context migration's target model is provenance; per-turn
+  routing still selects the serving model.
+- **SM-04:** token usage is measured Ollama dispatches only;
+  provider-pool dispatches do not record usage events yet, unreported
+  counts stay unknown (null), and at `06f1e9f` the budget only reports
+  (80% warning) — enforcement, real-data Analytics UI, calibrated
+  monitor and the retention purge/aggregate job are later slices.
+- **Retrieval:** VR-02's vector is a local deterministic hashed n-gram
+  lexical vector (384-dim) — not all-MiniLM, no transformer, no
+  ChromaDB/pgvector; cosine runs in-app over the owner's chunks, and
+  Recall@5 numbers are from a small synthetic fixture, including a
+  reported true-synonym miss. VR-01 PDF support is uncompressed
+  text-stream extraction only; scanned/compressed PDFs are rejected,
+  not OCRed.
+- **Provider pool:** mock-provider tests only; no real
+  Gemini/Groq/OpenRouter keys, model names or free-tier limits have
+  been verified against live accounts. Pool state is in-memory per
+  server instance (shared-store follow-up), and BYOK is future scope.
+- **Performance/NFR:** latency and benchmark numbers are local and
+  deterministic/synthetic (routing p95, NFR-03 retention, Redis cache
+  P95 from 20 hosted hits). No hosted load-test p95, production log
+  aggregation or alerting is claimed.
+- **Tests:** 94/94 is the local unit suite at `06f1e9f`; several suites
+  use synthetic fixtures and simulated provider failures. It does not
+  substitute for hosted verification, real-key/provider testing, or
+  browser-matrix acceptance.

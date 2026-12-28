@@ -6,6 +6,13 @@ secret is entered only in the provider dashboard / secure entry flow for that
 service. Do not claim production-ready until every box is checked on the
 deployed revision.
 
+Last reconciled against `master` at `06f1e9f` (merge of PR #16,
+28 December 2026). At that revision the code for Sprints 1–3 is merged and
+the local test suite is 94/94, but the hosted items below — in particular
+migrations `202612280001`–`202612280007`, custom SMTP, live OAuth, and an
+HTTPS model host — are still pending. Merged code is not production
+evidence until these boxes are checked on the deployed revision.
+
 ## 1. Supabase database migrations
 
 - [ ] Apply every file in `supabase/migrations/` in filename order as a
@@ -15,10 +22,20 @@ deployed revision.
       `202612280003_document_chunks.sql` (VR-02 chunk index),
       `202612280004_memory_foundation.sql` (SM-02/SM-03 memory),
       `202612280005_document_chunk_embeddings.sql` (VR-02 chunk vectors;
-      ranking computes vectors on the fly until this is applied).
+      ranking computes vectors on the fly until this is applied),
+      `202612280006_memory_checkpoints.sql` (SM-08 memory checkpoints,
+      PR #14; checkpoint routes report unavailable until this is applied),
+      `202612280007_token_usage.sql` (SM-04 / SCRUM-82 measured token
+      usage, PRs #15–#16; until this is applied no usage events are
+      recorded and the usage API reports `available: false` with null
+      totals — unknown, never fake zeros).
 - [ ] Confirm which migrations hosted already has before re-applying; code
-      detects the lifecycle columns and chunk table and falls back safely,
-      but production should run with all migrations applied.
+      detects the lifecycle columns, chunk table, embedding columns,
+      memory tables, checkpoint table and usage table and falls back
+      safely, but production should run with all migrations applied. The
+      five earlier migrations (`20261115…` and `202612090001`–`…0004`)
+      were applied to the hosted database; `202612280001`–`202612280007`
+      still need a migration administrator on hosted.
 - [ ] Set a password for the `nexus_runtime` role, enable its login, and use
       its server-side TLS connection string for `DATABASE_URL`. Set
       `NEXUS_DATABASE_CA` if the database certificate needs a custom CA.
@@ -77,6 +94,18 @@ deployed revision.
       `NEXUS_MAIL_FROM`, `NEXUS_OLLAMA_URL`, `NEXUS_OLLAMA_TOKEN`,
       `NEXUS_OLLAMA_MODEL`. Leave `NEXT_PUBLIC_NEXUS_SHOW_PROTOTYPES` unset so
       prototype views stay hidden.
+- [ ] Optional, only with approved keys entered in the hosting secret
+      store: provider-pool lists `NEXUS_GEMINI_KEYS`, `NEXUS_GROQ_KEYS`,
+      `NEXUS_OPENROUTER_KEYS` (IR-03, PR #12; see docs/provider-pool.md).
+      With none set the pool is inert. The pool is mock-tested only — no
+      real Gemini/Groq/OpenRouter key has been exercised yet — so verify
+      model names and per-key RPM/RPD defaults against each provider
+      dashboard before relying on them, and note pool state is in-memory
+      per server instance. Adding or rotating keys changes the external
+      destination set, so owners must re-allow external providers.
+- [ ] Optional: `NEXUS_DAILY_TOKEN_BUDGET` (SM-04; default 200,000
+      tokens/day, warning at 80%). At `06f1e9f` this only reports usage;
+      100% blocking/enforcement is a later slice, not yet merged.
 - [ ] Deploy the reviewed revision (`npm ci`, `npm run build`, `npm start`
       on Node 24, or the authorized Vercel project).
 - [ ] Remove Vercel deployment protection only when the above is verified,
@@ -88,11 +117,22 @@ deployed revision.
       `/api/ready` returning success (origin/signing, Supabase Auth with
       email/Google/GitHub and autoconfirm off, owner-scoped schema, Redis,
       SMTP, model endpoint).
-- [ ] Two-account isolation on hosted: documents, chunks, threads and
-      citation previews of account A are invisible/404 to account B.
+- [ ] Two-account isolation on hosted: documents, chunks, threads,
+      citation previews, memory facts, checkpoints and token-usage totals
+      of account A are invisible/404 to account B.
 - [ ] Document flow on hosted: upload → chunk count shown → chat match
       returns a grounded excerpt with chunk ID → View source resolves the
       chunk → removal makes preview unavailable and clears chunks.
+- [ ] Memory flow on hosted (after migrations `…0004` and `…0006`):
+      facts/state are recorded, a checkpoint can be created, listed,
+      restored and deleted, and restoring rewinds memory state only —
+      conversation turns are not rewound.
+- [ ] Token usage on hosted (after migration `…0007`): a real model
+      dispatch records measured input/output tokens, replaying the same
+      request does not double-count, a dispatch with no reported counts
+      stays unknown (null, not zero), and `tokenUsage` in
+      `GET /api/routing-preferences` shows measured totals, unknown
+      dispatches, budget and the 80% warning state correctly.
 - [ ] Redis fallback: history still loads when cache is unavailable.
 
 ## 7. Browser matrix
@@ -111,6 +151,18 @@ deployed revision.
       (local GPU, rented GPU, or deferred). Until decided and measured, no
       trained-SLM accuracy or latency claim is made; IR-01 remains the rule
       classifier with its synthetic evaluation set.
+- [ ] **ML-01/ML-02 dataset:** the routing dataset is not in the repo at
+      `06f1e9f`. The 100-record pilot pack is synthetic draft data with
+      0 human-reviewed records; AI-assisted review does not count toward
+      the 5,000 human-reviewed target. Record exact human-reviewed vs
+      AI-assisted counts in the dataset README when it lands, then ML-02
+      leakage-safe splits/baselines before any ML-03 training claim.
+- [ ] **SM-04 remaining slices:** at `06f1e9f` capture/persist (PR #15) and
+      the usage API (PR #16) are merged. Still to land/verify: real
+      measured-data Analytics UI replacing the mock, budget enforcement,
+      the calibrated token-budget monitor, provider-pool usage capture
+      (currently Ollama dispatches only), and the 90-day
+      purge/daily-aggregate job for `nexus.model_usage_events`.
 - [ ] **Embedding hosting decision (VR-02 follow-up):** pgvector in Supabase,
       a ChromaDB service, or an embedding API. The current index is hybrid
       BM25 + a local deterministic hashed n-gram vector (384-dimensional,
