@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, dateLabel, errorMessage, json } from "../lib/client";
 import { secondaryButton, solidButton } from "../lib/ui";
 import { Notice } from "./Notice";
+import { keyLoadLabel, poolHealthSummary, type PoolHealth } from "../lib/pool-health";
 
 type Preference = { allow_remote: boolean; updated_at: string | null };
 type TokenUsage = {
@@ -25,6 +26,7 @@ type RoutingSettings = {
   callsReserved: number;
   dailyLimit: number;
   tokenUsage?: TokenUsage;
+  pool?: PoolHealth;
 };
 
 export function ProviderPreference() {
@@ -61,6 +63,7 @@ export function ProviderPreference() {
         <p>{allowed ? "External coding provider allowed" : "On-premises only"}{settings.preference.updated_at ? ` · ${dateLabel(settings.preference.updated_at)}` : ""}</p>
         <p>{settings.callsReserved} of {settings.dailyLimit} model calls used or reserved in the last 24 hours.</p>
         <TokenUsagePanel usage={settings.tokenUsage} />
+        <PoolHealthPanel pool={settings.pool} />
       </div>}
       {remoteAvailable || allowed ? (
         <button className={allowed ? secondaryButton : solidButton} disabled={saving} onClick={() => void save(!allowed)}>
@@ -96,6 +99,23 @@ function TokenUsagePanel({ usage }: { usage?: TokenUsage }) {
         <p key={`${entry.providerProfile}-${entry.model}`} className="text-xs text-zinc-400">
           {entry.model} ({entry.providerProfile}): {entry.totalTokens.toLocaleString()} measured tokens
         </p>
+      ))}
+    </div>
+  );
+}
+
+function PoolHealthPanel({ pool }: { pool?: PoolHealth }) {
+  return (
+    <div className="space-y-1.5" aria-label="Provider health">
+      <p>Provider health: {poolHealthSummary(pool)}</p>
+      {pool?.configured && pool.providers.map((provider) => (
+        <div key={provider.id} className="space-y-0.5">
+          <p className="text-xs text-zinc-400">{provider.displayName} ({provider.model})</p>
+          {provider.keys.map((key) => (
+            <p key={key.maskedKeyId} className="text-xs text-zinc-400">{keyLoadLabel(key)}</p>
+          ))}
+          {!provider.keys.length && <p className="text-xs text-zinc-400">No keys configured for this provider.</p>}
+        </div>
       ))}
     </div>
   );

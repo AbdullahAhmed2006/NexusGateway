@@ -6,6 +6,7 @@ import { ChevronDown, CircleHelp, Files, GitBranch, LayoutGrid, LogOut, MessageS
 import type { SignedIn, Thread, View } from "../lib/types";
 import { fieldClass, solidButton } from "../lib/ui";
 import { Logo } from "./Logo";
+import { onboardingSteps, showOnboarding } from "../lib/onboarding";
 
 const navigation = [
   { id: "workspace", label: "Workspace", icon: MessageSquare },
@@ -85,7 +86,15 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
                 </span>
               </button>
             </li>)}
-            {!threads.length && <li className="px-2 py-2 text-xs text-zinc-400">{query ? "No matching conversations" : "No conversations yet"}</li>}
+            {!threads.length && (showOnboarding(threads.length, query) ? (
+              <li className="space-y-2 px-2 py-2 text-xs text-zinc-400">
+                <p className="font-medium text-zinc-200">Welcome to Nexus Gateway</p>
+                <p>No conversations yet. Get started:</p>
+                <ol className="list-decimal space-y-1 pl-4">
+                  {onboardingSteps.map((step) => <li key={step.title}><span className="text-zinc-200">{step.title}.</span> {step.body}</li>)}
+                </ol>
+              </li>
+            ) : <li className="px-2 py-2 text-xs text-zinc-400">No matching conversations</li>)}
           </ul>
         </div>
         <div className="shrink-0 border-t border-white/[0.07]">
