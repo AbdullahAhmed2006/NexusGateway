@@ -11,7 +11,7 @@ import { secondaryButton, solidButton } from "../lib/ui";
 
 const purposes = [
   { id: "ingestion", title: "Document ingestion", icon: FileCheck2, reason: "Store text and Markdown files you choose to upload in your private library. Withdrawal stops new uploads." },
-  { id: "vectorization", title: "Document indexing", icon: ScanSearch, reason: "Allow the local term index to find documents in chat. Withdrawal clears index entries and keeps your original files." },
+  { id: "vectorization", title: "Document indexing", icon: ScanSearch, reason: "Allow the local document index (BM25 + on-device-style lexical vectors, no external embedding service) to find documents in chat. Withdrawal clears index entries and keeps your original files." },
   { id: "training", title: "Project training", icon: ShieldCheck, reason: "Record whether you would allow project training. Training is disabled in this build." },
 ] as const;
 

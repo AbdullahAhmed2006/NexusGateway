@@ -1,5 +1,5 @@
 {
-  "description": "Synthetic VR-02 retrieval fixture. Relevant = document+section; Recall@5 counts a relevant section retrieved if any top-5 chunk belongs to it.",
+  "description": "Synthetic VR-02 retrieval fixture. Relevant = document+section; Recall@5 counts a relevant section retrieved if any top-5 chunk belongs to it. paraphraseQueries reword the same sections (morphological variants, word order, some unseen synonyms) to measure the hybrid ranker against BM25-only; the local hashed-vector provider is lexical, so true-synonym paraphrases are expected to miss and are reported, not hidden.",
   "documents": [
     {
       "id": "doc-alpha",
@@ -156,6 +156,125 @@
         {
           "documentId": "doc-delta",
           "section": "Incidents"
+        }
+      ]
+    }
+  ],
+  "paraphraseQueries": [
+    {
+      "query": "invoicing and allocations for zirconium budgets",
+      "relevant": [
+        {
+          "documentId": "doc-alpha",
+          "section": "Budget"
+        }
+      ]
+    },
+    {
+      "query": "when are sprint deadlines and milestone reviews scheduled",
+      "relevant": [
+        {
+          "documentId": "doc-alpha",
+          "section": "Schedule"
+        }
+      ]
+    },
+    {
+      "query": "recovering passwords with authenticator devices",
+      "relevant": [
+        {
+          "documentId": "doc-beta",
+          "section": "Security"
+        }
+      ]
+    },
+    {
+      "query": "dispatching decomposed intents to classifier workers",
+      "relevant": [
+        {
+          "documentId": "doc-gamma",
+          "section": "Routing"
+        }
+      ]
+    },
+    {
+      "query": "distilling narratives from extracted facts",
+      "relevant": [
+        {
+          "documentId": "doc-gamma",
+          "section": "Memory"
+        }
+      ]
+    },
+    {
+      "query": "measuring precision and recall on benchmark datasets",
+      "relevant": [
+        {
+          "documentId": "doc-gamma",
+          "section": "Evaluation"
+        }
+      ]
+    },
+    {
+      "query": "rolling back hosted containers after releases",
+      "relevant": [
+        {
+          "documentId": "doc-delta",
+          "section": "Deployment"
+        }
+      ]
+    },
+    {
+      "query": "backing up postgres schemas before migrations",
+      "relevant": [
+        {
+          "documentId": "doc-delta",
+          "section": "Database"
+        }
+      ]
+    },
+    {
+      "query": "approving vacations and holiday balances for managers",
+      "relevant": [
+        {
+          "documentId": "doc-beta",
+          "section": "Leave"
+        }
+      ]
+    },
+    {
+      "query": "prepaid wallets, quotas, billing and topups",
+      "relevant": [
+        {
+          "documentId": "doc-zeta",
+          "section": "Wallet"
+        }
+      ]
+    },
+    {
+      "query": "offline devices handing off sessions with continuity",
+      "relevant": [
+        {
+          "documentId": "doc-theta",
+          "section": "Sync"
+        }
+      ]
+    },
+    {
+      "query": "how much money do we pay each provider per token",
+      "relevant": [
+        {
+          "documentId": "doc-zeta",
+          "section": "Pricing"
+        }
+      ]
+    },
+    {
+      "query": "time off requests",
+      "relevant": [
+        {
+          "documentId": "doc-beta",
+          "section": "Leave"
         }
       ]
     }

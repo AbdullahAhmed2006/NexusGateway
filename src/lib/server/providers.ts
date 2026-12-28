@@ -90,7 +90,7 @@ function profiles() {
 export function getModelRegistry(): ModelProfile[] {
   return [
     {
-      id: "postgres-document-index", version: registryVersion, provider: "PostgreSQL", model: "Term index",
+      id: "postgres-document-index", version: registryVersion, provider: "PostgreSQL", model: "Hybrid BM25 + local hashed-vector index (not MiniLM/Chroma)",
       intents: ["document"], status: "active", environment: "local", active: true,
       inputCharacters: 12000, outputProtocol: "Owner-scoped evidence", billing: "No model charge",
       reviewedAt: "2026-12-09", kind: "index",
