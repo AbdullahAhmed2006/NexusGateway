@@ -40,6 +40,7 @@ type Reservation = {
   repairedPlan: boolean;
   allowRemote: boolean;
   modelCalls: number;
+  revisionOf: string | null;
 };
 
 const clarify = "Which task should Nexus run? Ask for source code, name a term to find in a document, or choose an intent in the composer.";
@@ -108,17 +109,19 @@ async function findTurn(sql: Sql, ownerId: string, threadId: string, requestId: 
   return turn;
 }
 
-export async function reserveTurn(ownerId: string, threadId: string, requestId: string, prompt: string, manual: Intent | null) {
+export async function reserveTurn(ownerId: string, threadId: string, requestId: string, prompt: string, manual: Intent | null, revisionOf: string | null = null) {
   const { steps: plan, repaired: repairedPlan } = planPrompt(prompt, manual);
   if (!validatePlan(plan.map(({ task }) => task))) throw new HttpError(422, "Use up to eight ordered tasks with supported dependencies.");
-  const requestDigest = await digest("turn request", JSON.stringify([prompt, manual]));
+  // SCRUM-86: the revision parent is part of the request identity, so a
+  // safe retry replays only the exact same revision, never a different one.
+  const requestDigest = await digest("turn request", JSON.stringify([prompt, manual, revisionOf]));
   return forOwner(ownerId, async (sql): Promise<{ turn: Turn } | { reservation: Reservation }> => {
     await lockOwner(sql, ownerId);
     const thread = await sql.query("SELECT id FROM nexus.threads WHERE owner_id = $1 AND id = $2 AND NOT archived FOR UPDATE", [ownerId, threadId]);
     if (!thread.length) throw new HttpError(404, "This conversation was not found.");
     const existing = await findTurn(sql, ownerId, threadId, requestId);
     if (existing) {
-      if (existing.prompt !== prompt || existing.trace.manual !== manual) {
+      if (existing.prompt !== prompt || existing.trace.manual !== manual || (existing.trace.revisionOf ?? null) !== revisionOf) {
         throw new HttpError(409, "This request ID already belongs to a different prompt.");
       }
       return { turn: existing };
@@ -129,11 +132,20 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
       FROM nexus.turn_jobs WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3
     `, [ownerId, threadId, requestId]);
     if (job) {
-      if (job.request_digest !== requestDigest) throw new HttpError(409, "This request ID already belongs to a different prompt.");
+      // Jobs reserved before SCRUM-86 used a digest without revisionOf;
+      // accept that form only for non-revision retries.
+      const legacyDigest = revisionOf ? null : await digest("turn request", JSON.stringify([prompt, manual]));
+      if (job.request_digest !== requestDigest && job.request_digest !== legacyDigest) throw new HttpError(409, "This request ID already belongs to a different prompt.");
       if (job.state === "running" && job.fresh) throw new HttpError(409, "This response is still processing. Retry shortly to recover it.");
       throw new HttpError(409, job.error ?? "This response could not be recovered. Edit the prompt to start a new request.");
     }
 
+    if (revisionOf) {
+      // A revision must point at a real saved turn in this conversation;
+      // lineage is recorded, never invented.
+      const parent = await findTurn(sql, ownerId, threadId, revisionOf);
+      if (!parent) throw new HttpError(422, "The prompt being revised was not found in this conversation.");
+    }
     const preference = await readRoutingPreference(sql, ownerId);
     const codeTasks = plan.filter(({ task, input }) => task.intent === "code" && codeInputFits(input)).length;
     // Reserve per code task: initial attempt + one repair/fallback.
@@ -152,7 +164,7 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
       INSERT INTO nexus.turn_jobs (owner_id, thread_id, request_id, request_digest, state, model_calls)
       VALUES ($1, $2, $3, $4, 'running', $5)
     `, [ownerId, threadId, requestId, requestDigest, modelCalls]);
-    return { reservation: { ownerId, threadId, requestId, prompt, manual, plan, repairedPlan, allowRemote: preference.allow_remote, modelCalls } };
+    return { reservation: { ownerId, threadId, requestId, prompt, manual, plan, repairedPlan, allowRemote: preference.allow_remote, modelCalls, revisionOf } };
   });
 }
 
@@ -337,6 +349,7 @@ async function produce(job: Reservation, onDispatch: () => void, usageEvents: Di
   const { plan, ownerId, manual } = job;
   const trace: RouteTrace = emptyTrace(manual);
   if (job.repairedPlan) trace.repairedPlan = true;
+  if (job.revisionOf) trace.revisionOf = job.revisionOf;
   const deadline = Date.now() + 44_000;
   if (!plan.length) return { results: [] as TaskResult[], trace, answer: clarify };
 

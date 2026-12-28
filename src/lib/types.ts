@@ -102,7 +102,7 @@ export type TaskResult = { taskId: string; intent: Intent; summary: string } & (
   | { kind: "notice" }
 );
 
-export type RouteTrace = { version: string; manual: Intent | null; steps: TraceStep[]; repairedPlan?: boolean };
+export type RouteTrace = { version: string; manual: Intent | null; steps: TraceStep[]; repairedPlan?: boolean; revisionOf?: string };
 export type Turn = {
   request_id: string;
   prompt: string;

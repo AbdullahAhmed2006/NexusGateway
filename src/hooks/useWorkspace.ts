@@ -5,7 +5,7 @@ import { api, errorMessage, json, RequestError } from "../lib/client";
 import { receiveEvents } from "../lib/sse";
 import type { Intent, TaskResult, Thread, TraceStep, Turn } from "../lib/types";
 
-type Run = { threadId: string; requestId: string; prompt: string; intent: Intent | null; needsThread: boolean };
+type Run = { threadId: string; requestId: string; prompt: string; intent: Intent | null; needsThread: boolean; revisionOf: string | null };
 
 function replaceThreadLink(id?: string) {
   const url = new URL(window.location.href);
@@ -98,7 +98,7 @@ export function useWorkspace(checkSession: () => Promise<void>) {
         refresh();
       }
       const response = await fetch(`/api/threads/${run.threadId}/turns`, {
-        ...json("POST", { requestId: run.requestId, prompt: run.prompt, intent: run.intent }), signal: controller.signal,
+        ...json("POST", { requestId: run.requestId, prompt: run.prompt, intent: run.intent, revisionOf: run.revisionOf }), signal: controller.signal,
       });
       const output: { turn: Turn | null } = { turn: null };
       await receiveEvents(response, (type, data) => {
@@ -132,8 +132,11 @@ export function useWorkspace(checkSession: () => Promise<void>) {
     }
   }
 
-  function send(prompt: string, intent: Intent | null) {
-    void execute({ threadId: thread?.id ?? crypto.randomUUID(), requestId: crypto.randomUUID(), prompt, intent, needsThread: !thread });
+  function send(prompt: string, intent: Intent | null, revisionOf: string | null = null) {
+    // A revision is a new request (new requestId) linked to the saved turn
+    // it revises; retrying it reuses that requestId, so the server replays
+    // the saved revision instead of dispatching twice.
+    void execute({ threadId: thread?.id ?? crypto.randomUUID(), requestId: crypto.randomUUID(), prompt, intent, needsThread: !thread, revisionOf: thread ? revisionOf : null });
   }
 
   async function update(change: Partial<Pick<Thread, "title" | "pinned" | "archived">>) {

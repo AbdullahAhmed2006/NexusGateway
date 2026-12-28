@@ -7,6 +7,7 @@ import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
 import { WorkspaceInspector } from "../components/WorkspaceInspector";
 import { api, downloadText, errorMessage } from "../lib/client";
+import { revisionLabel } from "../lib/prompt-revisions";
 import type { CitationPreview, Intent, RouteTrace, Thread, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
@@ -19,7 +20,7 @@ type Props = {
   error: string;
   failed: { prompt: string; intent: Intent | null } | null;
   onlineMode: "local" | "hosted";
-  onSend: (prompt: string, intent: Intent | null) => void;
+  onSend: (prompt: string, intent: Intent | null, revisionOf?: string | null) => void;
   onCancel: () => void;
   onRetry: () => void;
   onThreadUpdate: (change: Partial<Pick<Thread, "title" | "pinned" | "archived">>) => Promise<void>;
@@ -75,6 +76,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [inspector, setInspector] = useState(false);
   const [previews, setPreviews] = useState<Record<string, CitationPreview | "unavailable">>({});
+  const [revising, setRevising] = useState<string | null>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const visible = partial && !turns.some((turn) => turn.request_id === partial.request_id) ? [...turns, partial] : turns;
@@ -84,7 +86,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
     if (container) container.scrollTop = container.scrollHeight;
   }, [turns.length, partial?.answer]);
 
-  useEffect(() => { setRenaming(false); setConfirmArchive(false); }, [thread?.id]);
+  useEffect(() => { setRenaming(false); setConfirmArchive(false); setRevising(null); }, [thread?.id]);
 
   async function viewSource(key: string, documentId: string, excerpt: string, chunkId?: string) {
     try {
@@ -101,8 +103,9 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   function send(event?: FormEvent) {
     event?.preventDefault();
     if (!prompt.trim() || busy || loading) return;
-    onSend(prompt.trim(), intent === "auto" ? null : intent);
+    onSend(prompt.trim(), intent === "auto" ? null : intent, revising);
     setPrompt("");
+    setRevising(null);
   }
 
   return (
@@ -154,7 +157,10 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           )}
           <div className="min-w-0 space-y-6" aria-label="Conversation">
             {visible.map((turn) => <article key={turn.request_id} className="min-w-0 space-y-4">
-              <div className="ml-auto w-fit max-w-[90%] whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
+              <div className="ml-auto w-fit max-w-[90%]">
+                <div className="whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
+                {revisionLabel(visible, turn) && <p className="mt-1 text-right text-[11px] text-zinc-400">{revisionLabel(visible, turn)}</p>}
+              </div>
               <div className="rounded-2xl border border-white/[0.07] bg-surface p-3.5 sm:p-5">
                 <p className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway</p>
                 <div className="space-y-3">{turn.results?.length ? turn.results.map((result) => result.kind === "artifact" ? (
@@ -193,8 +199,8 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                   </section>
                 )) : showAnswer(turn.answer)}
                   <Trace {...turn.trace} />
-                  {!busy && turn.trace.steps.some((step) => step.status === "failed" || step.status === "blocked") &&
-                    <button type="button" className={secondaryButton} onClick={() => { setPrompt(turn.prompt); setIntent(turn.trace.manual ?? "auto"); textarea.current?.focus(); }}><Pencil size={14} /> Revise prompt</button>}
+                  {!busy && !partial &&
+                    <button type="button" className={secondaryButton} onClick={() => { setPrompt(turn.prompt); setIntent(turn.trace.manual ?? "auto"); setRevising(turn.request_id); textarea.current?.focus(); }}><Pencil size={14} /> Revise prompt</button>}
                 </div>
               </div>
             </article>)}
@@ -207,9 +213,13 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           {error && <Notice tone="error">{error}</Notice>}
           {failed && !busy && <div className="flex flex-wrap gap-2">
             <button type="button" className={secondaryButton} onClick={onRetry}><RotateCcw size={15} /> Retry last prompt</button>
-            <button type="button" className={secondaryButton} onClick={() => { setPrompt(failed.prompt); setIntent(failed.intent ?? "auto"); textarea.current?.focus(); }}>
+            <button type="button" className={secondaryButton} onClick={() => { setPrompt(failed.prompt); setIntent(failed.intent ?? "auto"); setRevising(null); textarea.current?.focus(); }}>
               <Pencil size={14} /> Edit last prompt
             </button>
+          </div>}
+          {revising && <div className="flex flex-wrap items-center gap-2 text-xs text-indigo-200" role="status">
+            <span>Revising an earlier prompt — sending saves a new revision and keeps the original.</span>
+            <button type="button" className={secondaryButton} onClick={() => setRevising(null)}>Cancel revision</button>
           </div>}
           <div className="rounded-2xl border border-indigo-300/20 bg-surface shadow-xl shadow-black/20 focus-within:border-indigo-300/50">
             <textarea ref={textarea} className="block w-full resize-y rounded-t-2xl bg-transparent px-3.5 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
