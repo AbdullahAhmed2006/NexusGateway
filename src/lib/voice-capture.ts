@@ -32,7 +32,7 @@ export type SpeechRecognitionLike = {
 
 export type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
-type VoiceWindow = {
+export type VoiceWindow = {
   SpeechRecognition?: SpeechRecognitionCtor;
   webkitSpeechRecognition?: SpeechRecognitionCtor;
 };

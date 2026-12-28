@@ -9,7 +9,7 @@ import {
   voicePrivacyNote,
   voiceUnsupportedMessage,
 } from "../lib/voice-capture";
-import type { SpeechRecognitionLike } from "../lib/voice-capture";
+import type { SpeechRecognitionLike, VoiceWindow } from "../lib/voice-capture";
 import { secondaryButton } from "../lib/ui";
 
 type Props = {
@@ -33,7 +33,7 @@ export function VoiceCapture({ disabled, onTranscript }: Props) {
   onTranscriptRef.current = onTranscript;
 
   useEffect(() => {
-    setSupported(speechRecognitionCtor(window) !== null);
+    setSupported(speechRecognitionCtor(window as unknown as VoiceWindow) !== null);
     return () => {
       recognition.current?.abort();
       recognition.current = null;
@@ -45,7 +45,7 @@ export function VoiceCapture({ disabled, onTranscript }: Props) {
   }
 
   function start() {
-    const Ctor = speechRecognitionCtor(window);
+    const Ctor = speechRecognitionCtor(window as unknown as VoiceWindow);
     if (!Ctor) {
       setSupported(false);
       setStatus(voiceUnsupportedMessage);

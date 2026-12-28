@@ -58,7 +58,7 @@ test("VR-03 UI uses real browser recognition and never auto-sends or fakes a tra
   const component = await readFile(new URL("../src/components/VoiceCapture.tsx", import.meta.url), "utf8");
   const workspace = await readFile(new URL("../src/views/WorkspaceView.tsx", import.meta.url), "utf8");
   const help = await readFile(new URL("../src/views/HelpView.tsx", import.meta.url), "utf8");
-  assert.match(component, /speechRecognitionCtor\(window\)/);
+  assert.match(component, /speechRecognitionCtor\(window as unknown as VoiceWindow\)/);
   assert.match(component, /Review it before sending/);
   assert.doesNotMatch(component, /onSend|fetch\(/);
   assert.match(workspace, /<VoiceCapture/);
