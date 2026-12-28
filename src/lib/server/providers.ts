@@ -11,6 +11,8 @@ import {
   providerRegistry,
 } from "./provider-pool.ts";
 import type { PoolProviderId, PoolSnapshot } from "./provider-pool.ts";
+import { parseOllamaUsage } from "./token-usage.ts";
+import type { MeasuredTokenUsage } from "./token-usage.ts";
 export { ProviderFailure };
 export { PoolHttpError, PoolQuotaError, PoolQueueTimeoutError, PoolUnavailableError } from "./provider-pool.ts";
 
@@ -226,7 +228,7 @@ function codeRules(repair: boolean) {
     + (repair ? " The earlier response was malformed. Conform to every JSON field and limit." : "");
 }
 
-export async function generateCode(adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void) {
+export async function generateCode(adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void, onUsage?: (usage: MeasuredTokenUsage) => void) {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new ProviderFailure("timed-out");
   const signal = AbortSignal.timeout(remaining);
@@ -247,14 +249,28 @@ export async function generateCode(adapter: CodeProvider, input: string, repair:
     let queue = "";
     let output = "";
     let complete = false;
+    let usageReported = false;
     let bytes = 0;
     function consume(line: string) {
       if (!line.trim()) return;
-      let frame: { error?: unknown; done?: boolean; message?: { content?: unknown } };
+      let frame: { error?: unknown; done?: boolean; message?: { content?: unknown }; prompt_eval_count?: unknown; eval_count?: unknown };
       try { frame = JSON.parse(line); } catch { throw new ProviderFailure("format"); }
       if (frame.error) throw new ProviderFailure("unavailable");
       if (typeof frame.message?.content === "string") output += frame.message.content;
-      if (frame.done) complete = true;
+      if (frame.done) {
+        complete = true;
+        // SM-04: capture measured counts before parseCode, so a
+        // format-repair attempt still records the tokens it consumed.
+        // Missing/invalid counts report nothing; the caller records
+        // that attempt as usage unknown (null), never zero.
+        if (!usageReported) {
+          const usage = parseOllamaUsage(frame);
+          if (usage) {
+            usageReported = true;
+            onUsage?.(usage);
+          }
+        }
+      }
     }
     try {
       for (;;) {

@@ -23,6 +23,8 @@ import {
   selectCodeProvider,
 } from "./providers";
 import { runProviderRecovery } from "./provider-recovery";
+import { recordUsageEvents } from "./token-usage";
+import type { DispatchUsageEvent, MeasuredTokenUsage } from "./token-usage";
 import type { CodeProvider } from "./providers";
 import { emptyTrace, planPrompt, registryVersion, renderLocalExample, validatePlan } from "./routing";
 import { localMode } from "./settings";
@@ -154,8 +156,8 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
   });
 }
 
-async function dispatchCode(ownerId: string, adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void) {
-  const start = () => generateCode(adapter, input, repair, deadline, onDispatch);
+async function dispatchCode(ownerId: string, adapter: CodeProvider, input: string, repair: boolean, deadline: number, onDispatch: () => void, onUsage?: (usage: MeasuredTokenUsage) => void) {
+  const start = () => generateCode(adapter, input, repair, deadline, onDispatch, onUsage);
   if (adapter.entry.environment !== "external") return start();
 
   const dispatch = await forOwner(ownerId, async (sql) => {
@@ -170,7 +172,7 @@ async function dispatchCode(ownerId: string, adapter: CodeProvider, input: strin
   return dispatch.response;
 }
 
-async function produceCode(job: Reservation, step: PlannedStep, deadline: number, onDispatch: () => void) {
+async function produceCode(job: Reservation, step: PlannedStep, deadline: number, onDispatch: () => void, usageEvents: DispatchUsageEvent[]) {
   const { ownerId } = job;
   const { task, input } = step;
   const allowRemote = job.modelCalls > 0 && job.allowRemote && await permitsRemote(ownerId);
@@ -266,7 +268,39 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
   const recovery = await runProviderRecovery({
     initial: adapter,
     deadline,
-    attempt: (candidate, repair) => dispatchCode(ownerId, candidate, input, repair, deadline, countedDispatch),
+    attempt: async (candidate, repair) => {
+      // SM-04 Slice 1: one usage event per Ollama dispatch attempt.
+      // Consent-blocked attempts never dispatch, so they record no
+      // event; dispatched failures record usage null (unknown) unless
+      // the provider reported measured counts before failing.
+      const event: DispatchUsageEvent = {
+        attemptIndex: 0,
+        providerProfileId: candidate.entry.id,
+        provider: candidate.entry.provider,
+        model: candidate.entry.model,
+        environment: candidate.entry.environment,
+        repair,
+        outcome: "failed",
+        usage: null,
+        inputChars: input.length,
+      };
+      let dispatched = false;
+      try {
+        const output = await dispatchCode(ownerId, candidate, input, repair, deadline,
+          () => { dispatched = true; countedDispatch(); },
+          (usage) => { event.usage = usage; });
+        event.outcome = "complete";
+        event.attemptIndex = usageEvents.length;
+        usageEvents.push(event);
+        return output;
+      } catch (error) {
+        if (dispatched) {
+          event.attemptIndex = usageEvents.length;
+          usageEvents.push(event);
+        }
+        throw error;
+      }
+    },
     canFallback: async () => allowRemote && await permitsRemote(ownerId),
     selectFallback: (candidate) => selectCodeProvider(true, input, candidate.entry.id),
   });
@@ -299,7 +333,7 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
   };
 }
 
-async function produce(job: Reservation, onDispatch: () => void) {
+async function produce(job: Reservation, onDispatch: () => void, usageEvents: DispatchUsageEvent[]) {
   const { plan, ownerId, manual } = job;
   const trace: RouteTrace = emptyTrace(manual);
   if (job.repairedPlan) trace.repairedPlan = true;
@@ -340,7 +374,7 @@ async function produce(job: Reservation, onDispatch: () => void) {
         detail = `No eligible ${service} provider`;
         result = notice(step, task.intent === "search" ? "Web research is unavailable. No search provider is active." : "Media generation is unavailable. No media provider is active.");
       } else {
-        const generated = await produceCode(job, step, deadline, onDispatch);
+        const generated = await produceCode(job, step, deadline, onDispatch, usageEvents);
         if (generated) {
           const { entry } = generated;
           provider = entry.provider;
@@ -400,8 +434,9 @@ async function produce(job: Reservation, onDispatch: () => void) {
 export async function finishTurn(job: Reservation) {
   const { ownerId, threadId, requestId, prompt } = job;
   let callsUsed = 0;
+  const usageEvents: DispatchUsageEvent[] = [];
   try {
-    const output = await produce(job, () => { callsUsed++; });
+    const output = await produce(job, () => { callsUsed++; }, usageEvents);
     return await forOwner(ownerId, async (sql) => {
       const updated = await sql.query(`
         UPDATE nexus.threads SET revision = revision + 1, updated_at = now()
@@ -419,15 +454,23 @@ export async function finishTurn(job: Reservation) {
       await recordTurnMemory(sql, {
         ownerId, threadId, requestId, prompt, answer: output.answer,
       });
+      // SM-04 Slice 1: persist measured per-dispatch token usage.
+      // No-op until an admin applies the hosted migration.
+      await recordUsageEvents(sql, ownerId, threadId, requestId, usageEvents);
       await sql.query("UPDATE nexus.turn_jobs SET state = 'complete', model_calls = $4 WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3", [ownerId, threadId, requestId, callsUsed]);
       return turn;
     });
   } catch (error) {
     const publicMessage = error instanceof HttpError ? error.message : "This response could not be saved. Edit the prompt and try again.";
-    await forOwner(ownerId, (sql) => sql.query(`
-      UPDATE nexus.turn_jobs SET state = 'failed', error = $4, model_calls = $5
-      WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3 AND state = 'running'
-    `, [ownerId, threadId, requestId, publicMessage, callsUsed])).catch(() => null);
+    await forOwner(ownerId, async (sql) => {
+      await sql.query(`
+        UPDATE nexus.turn_jobs SET state = 'failed', error = $4, model_calls = $5
+        WHERE owner_id = $1 AND thread_id = $2 AND request_id = $3 AND state = 'running'
+      `, [ownerId, threadId, requestId, publicMessage, callsUsed]);
+      // Best-effort: tokens consumed by dispatched attempts still count
+      // even when the turn itself could not be saved.
+      await recordUsageEvents(sql, ownerId, threadId, requestId, usageEvents);
+    }).catch(() => null);
     throw new HttpError(503, publicMessage);
   }
 }
