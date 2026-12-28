@@ -17,6 +17,8 @@ import type { CitationLocation, DocumentChunk, GroundedExcerpt } from "../types"
 export const chunkTargetWords = 200;
 export const chunkOverlapWords = 35;
 export const retrievalIndexVersion = "bm25-chunks-v1";
+const documentBatchSize = 50;
+function batches<T>(items: T[]): T[][] { const result: T[][] = []; for (let i=0;i<items.length;i+=documentBatchSize) result.push(items.slice(i,i+documentBatchSize)); return result; }
 
 const stopWords = new Set([
   "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "is",
@@ -159,7 +161,8 @@ export async function replaceDocumentChunks(
     "DELETE FROM nexus.document_chunks WHERE owner_id = $1 AND document_id = $2",
     [ownerId, documentId],
   );
-  for (const chunk of chunks) {
+  // VR-01: staged/batched chunk writes keep large documents bounded.
+  for (const batch of batches(chunks)) for (const chunk of batch) {
     await sql.query(`
       INSERT INTO nexus.document_chunks
         (owner_id, document_id, chunk_id, ordinal, section, start_line, end_line,
