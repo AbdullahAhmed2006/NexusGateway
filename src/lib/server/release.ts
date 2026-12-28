@@ -2,7 +2,7 @@ import nodemailer from "nodemailer";
 import { Redis } from "@upstash/redis";
 import { secretFor } from "./credentials";
 import { forOwner } from "./db";
-import { selectCodeProvider } from "./providers";
+import { modelServiceReady } from "./providers";
 import { appOrigin, isLoopback, localMode } from "./settings";
 
 declare global {
@@ -56,7 +56,7 @@ async function hostedServicesReady() {
     await secretFor("session signing");
     const checks = await Promise.allSettled([
       authReady(), redisReady(), mailReady(), schemaReady(),
-      selectCodeProvider(false, "release check").then(Boolean),
+      modelServiceReady(),
     ]);
     return checks.every((check) => check.status === "fulfilled" && check.value === true);
   } catch {
