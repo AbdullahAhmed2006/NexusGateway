@@ -47,9 +47,10 @@ async function documentResult(ownerId: string, step: PlannedStep) {
       || step.input.replace(/\b(?:the|a|an|for|about|my|in|find|look|up|document|docs|search|from|uploaded|what|is|was|show|me)\b/gi, " ").trim();
     if (!query) return { result: notice(step, 'Add a term, for example Find "project deadline" in my document.'), allowed: true };
     const lifecycle = await hasDocumentLifecycle(sql);
-    // VR-02: BM25 over owner-scoped chunks when the chunk index exists;
-    // grounded excerpts carry chunk IDs for VR-03/VR-07. Hosted schemas
-    // without the chunk migration fall through to the tsvector match below.
+    // VR-02: hybrid BM25 + local hashed-vector ranking over owner-scoped
+    // chunks when the chunk index exists; grounded excerpts carry chunk
+    // IDs for VR-03/VR-07. Hosted schemas without the chunk migration
+    // fall through to the tsvector match below.
     if (await hasDocumentChunks(sql)) {
       const sources = await searchDocumentChunks(sql, ownerId, query, lifecycle, 5);
       if (sources.length) {
@@ -221,8 +222,8 @@ async function produce(job: Reservation, onDispatch: () => void) {
         const lookup = await documentResult(ownerId, step);
         result = lookup.result;
         provider = "PostgreSQL";
-        profile = "bm25-chunks-v1@" + registryVersion;
-        model = "BM25 chunk index (interim, no embeddings)";
+        profile = "hybrid-bm25-ngram-v2@" + registryVersion;
+        model = "Hybrid BM25 + local hashed-vector index (not MiniLM/Chroma)";
         status = lookup.allowed ? "complete" : "blocked";
         detail = lookup.allowed ? "Checked your private document index" : "Document indexing consent is required";
       } else if (task.intent !== "code") {

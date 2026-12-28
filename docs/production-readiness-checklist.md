@@ -12,7 +12,10 @@ deployed revision.
       migration administrator, including the newest ones:
       `202612280001_email_otp.sql` (typed OTP),
       `202612280002_document_removal_preview.sql` (VR-05/VR-07 lifecycle),
-      `202612280003_document_chunks.sql` (VR-02 chunk index).
+      `202612280003_document_chunks.sql` (VR-02 chunk index),
+      `202612280004_memory_foundation.sql` (SM-02/SM-03 memory),
+      `202612280005_document_chunk_embeddings.sql` (VR-02 chunk vectors;
+      ranking computes vectors on the fly until this is applied).
 - [ ] Confirm which migrations hosted already has before re-applying; code
       detects the lifecycle columns and chunk table and falls back safely,
       but production should run with all migrations applied.
@@ -109,8 +112,12 @@ deployed revision.
       trained-SLM accuracy or latency claim is made; IR-01 remains the rule
       classifier with its synthetic evaluation set.
 - [ ] **Embedding hosting decision (VR-02 follow-up):** pgvector in Supabase,
-      a ChromaDB service, or an embedding API. The current index is BM25 over
-      chunks — no embeddings, no ChromaDB, no 384-dimensional vectors yet.
+      a ChromaDB service, or an embedding API. The current index is hybrid
+      BM25 + a local deterministic hashed n-gram vector (384-dimensional,
+      lexical — not all-MiniLM, no ChromaDB/pgvector, cosine in-app); see
+      docs/vr02-embeddings.md for the provider seam and swap path. Hosted
+      schemas also need migration 202612280005 applied for stored vectors
+      (ranking computes them on the fly until then).
 - [ ] **Department cloud confirmation:** written confirmation that the
       chosen cloud deployment (frontend + backend + database + model host)
       satisfies the FYP-I deployment requirement, since local-only or
