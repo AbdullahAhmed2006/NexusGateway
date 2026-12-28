@@ -23,7 +23,7 @@ import {
   selectCodeProvider,
 } from "./providers";
 import { runProviderRecovery } from "./provider-recovery";
-import { readCalibratedTokenMonitor, recordUsageEvents } from "./token-usage";
+import { checkTokenBudgetBlock, readCalibratedTokenMonitor, recordUsageEvents } from "./token-usage";
 import type { DispatchUsageEvent, MeasuredTokenUsage } from "./token-usage";
 import type { CodeProvider } from "./providers";
 import { emptyTrace, planPrompt, registryVersion, renderLocalExample, validatePlan } from "./routing";
@@ -159,6 +159,13 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
         WHERE owner_id = $1 AND created_at > now() - interval '1 day'
       `, [ownerId]);
       if (limit.total + modelCalls > modelCallsPerDay) throw new HttpError(429, "Your model request allowance has been reached. Try again later.");
+      // SM-04 Slice 5: at 100% of the measured daily token budget,
+      // pause new model calls with a clear message. Only turns that
+      // need a model dispatch reach this check, so documents, memory
+      // and non-model tasks stay accessible. Unavailable usage
+      // (migration not applied yet) never blocks.
+      const budgetBlock = await checkTokenBudgetBlock(sql, ownerId);
+      if (budgetBlock.blocked) throw new HttpError(429, budgetBlock.message ?? "Your daily token budget has been reached. Try again later.");
     }
     await sql.query(`
       INSERT INTO nexus.turn_jobs (owner_id, thread_id, request_id, request_digest, state, model_calls)

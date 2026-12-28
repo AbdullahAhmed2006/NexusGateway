@@ -30,6 +30,7 @@ async function connect(): Promise<Database> {
     await pg.exec(await readFile(join(migrations, "202612280005_document_chunk_embeddings.sql"), "utf8"));
     await pg.exec(await readFile(join(migrations, "202612280006_memory_checkpoints.sql"), "utf8"));
     await pg.exec(await readFile(join(migrations, "202612280007_token_usage.sql"), "utf8"));
+    await pg.exec(await readFile(join(migrations, "202612290008_usage_retention.sql"), "utf8"));
     return {
       query: async <T>(text: string, params?: unknown[]) => (await pg.query<T>(text, params)).rows,
       transaction: (work) => pg.transaction((tx) => work({
