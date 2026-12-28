@@ -4,14 +4,16 @@ import { body, handle, HttpError, privateJson, sameOrigin } from "@/src/lib/serv
 import { modelCallsPerDay, readRoutingPreference } from "@/src/lib/server/provider-policy";
 import { getModelRegistry, poolSnapshot, remoteProviderKey } from "@/src/lib/server/providers";
 import { requireSession } from "@/src/lib/server/session";
+import { readTokenUsage } from "@/src/lib/server/token-usage";
 
 export const dynamic = "force-dynamic";
 
 export function GET() {
   return handle(async () => {
     const { owner_id: ownerId } = await requireSession();
-    const [preference, usage] = await forOwner(ownerId, async (sql) => [
+    const [preference, tokenUsage, usage] = await forOwner(ownerId, async (sql) => [
       await readRoutingPreference(sql, ownerId),
+      await readTokenUsage(sql, ownerId),
       (await sql.query<{ total: number }>(`
         SELECT coalesce(sum(model_calls), 0)::int AS total FROM nexus.turn_jobs
         WHERE owner_id = $1 AND created_at > now() - interval '1 day'
@@ -19,7 +21,7 @@ export function GET() {
     ] as const);
     const providers = getModelRegistry().filter((entry) => entry.kind === "model").map(({ id, environment, provider, active }) => ({ id, environment, provider, active }));
     // Masked pool status only: key ids, load and cooldowns, never values.
-    return privateJson({ preference, providers, pool: poolSnapshot(), callsReserved: usage.total, dailyLimit: modelCallsPerDay });
+    return privateJson({ preference, providers, pool: poolSnapshot(), callsReserved: usage.total, dailyLimit: modelCallsPerDay, tokenUsage });
   });
 }
 

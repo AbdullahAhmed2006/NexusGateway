@@ -120,3 +120,104 @@ export async function recordUsageEvents(
   }
   return inserted;
 }
+
+export type TokenUsageByModel = {
+  providerProfile: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  measuredDispatches: number;
+  unknownDispatches: number;
+};
+
+export type TokenUsageSummary = {
+  available: boolean;
+  windowHours: 24;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  measuredDispatches: number | null;
+  unknownDispatches: number | null;
+  budgetTokens: number;
+  ratio: number | null;
+  warning: boolean;
+  byModel: TokenUsageByModel[];
+};
+
+/**
+ * SM-04 Slice 2: last-24h measured usage for one owner.
+ * Totals sum only dispatches where the provider reported counts;
+ * dispatches without counts are reported separately as unknown
+ * (unknown is not zero). When the hosted migration has not been
+ * applied yet, available is false and numeric totals are null,
+ * never fake zeros. Budget defaults to 200k tokens/day
+ * (env-configurable); warning at 80%. Enforcement (100% block)
+ * is a later slice, this summary only reports.
+ */
+export async function readTokenUsage(
+  sql: Sql,
+  ownerId: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<TokenUsageSummary> {
+  const budgetTokens = dailyTokenBudget(env);
+  if (!(await hasUsageTable(sql))) {
+    return {
+      available: false,
+      windowHours: 24,
+      inputTokens: null,
+      outputTokens: null,
+      totalTokens: null,
+      measuredDispatches: null,
+      unknownDispatches: null,
+      budgetTokens,
+      ratio: null,
+      warning: false,
+      byModel: [],
+    };
+  }
+  const rows = await sql.query<{
+    provider_profile: string;
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    measured_dispatches: number;
+    unknown_dispatches: number;
+  }>(`
+    SELECT provider_profile, model,
+      coalesce(sum(input_tokens), 0)::int AS input_tokens,
+      coalesce(sum(output_tokens), 0)::int AS output_tokens,
+      count(*) FILTER (WHERE input_tokens IS NOT NULL)::int AS measured_dispatches,
+      count(*) FILTER (WHERE input_tokens IS NULL)::int AS unknown_dispatches
+    FROM nexus.model_usage_events
+    WHERE owner_id = $1 AND created_at > now() - interval '1 day'
+    GROUP BY provider_profile, model
+    ORDER BY provider_profile, model
+  `, [ownerId]);
+  const byModel: TokenUsageByModel[] = rows.map((row) => ({
+    providerProfile: row.provider_profile,
+    model: row.model,
+    inputTokens: Number(row.input_tokens),
+    outputTokens: Number(row.output_tokens),
+    totalTokens: Number(row.input_tokens) + Number(row.output_tokens),
+    measuredDispatches: Number(row.measured_dispatches),
+    unknownDispatches: Number(row.unknown_dispatches),
+  }));
+  const inputTokens = byModel.reduce((sum, entry) => sum + entry.inputTokens, 0);
+  const outputTokens = byModel.reduce((sum, entry) => sum + entry.outputTokens, 0);
+  const totalTokens = inputTokens + outputTokens;
+  const ratio = budgetTokens > 0 ? totalTokens / budgetTokens : null;
+  return {
+    available: true,
+    windowHours: 24,
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    measuredDispatches: byModel.reduce((sum, entry) => sum + entry.measuredDispatches, 0),
+    unknownDispatches: byModel.reduce((sum, entry) => sum + entry.unknownDispatches, 0),
+    budgetTokens,
+    ratio,
+    warning: ratio !== null && ratio >= usageWarningThreshold,
+    byModel,
+  };
+}
