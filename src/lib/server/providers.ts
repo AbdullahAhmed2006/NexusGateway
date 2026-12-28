@@ -3,6 +3,7 @@ import type { Intent } from "../types";
 import { isLoopback, localMode } from "./settings";
 import { modelCallsPerDay, registryVersion } from "./routing";
 import { ProviderFailure } from "./provider-recovery";
+import { chooseCodeProvider } from "./provider-selection";
 export { ProviderFailure };
 
 const approvedModels = {
@@ -130,12 +131,7 @@ async function ping(adapter: CodeProvider) {
 
 export async function selectCodeProvider(allowRemote: boolean, input: string, exclude?: string) {
   if (!codeInputFits(input)) return null;
-  for (const { adapter } of profiles()) {
-    if (!adapter || (!allowRemote && adapter.entry.environment === "external")) continue;
-    if (adapter.entry.id === exclude) continue;
-    if (await ping(adapter)) return adapter;
-  }
-  return null;
+  return chooseCodeProvider(profiles().map(({ adapter }) => adapter), allowRemote, ping, exclude);
 }
 
 export function hasConfiguredModel(allowRemote: boolean) {
