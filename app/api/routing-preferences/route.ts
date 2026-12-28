@@ -2,7 +2,7 @@ import { lockOwner } from "@/src/lib/server/consent";
 import { forOwner } from "@/src/lib/server/db";
 import { body, handle, HttpError, privateJson, sameOrigin } from "@/src/lib/server/http";
 import { modelCallsPerDay, readRoutingPreference } from "@/src/lib/server/provider-policy";
-import { getModelRegistry, remoteProviderKey } from "@/src/lib/server/providers";
+import { getModelRegistry, poolSnapshot, remoteProviderKey } from "@/src/lib/server/providers";
 import { requireSession } from "@/src/lib/server/session";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ export function GET() {
       `, [ownerId]))[0],
     ] as const);
     const providers = getModelRegistry().filter((entry) => entry.kind === "model").map(({ id, environment, provider, active }) => ({ id, environment, provider, active }));
-    return privateJson({ preference, providers, callsReserved: usage.total, dailyLimit: modelCallsPerDay });
+    // Masked pool status only: key ids, load and cooldowns, never values.
+    return privateJson({ preference, providers, pool: poolSnapshot(), callsReserved: usage.total, dailyLimit: modelCallsPerDay });
   });
 }
 

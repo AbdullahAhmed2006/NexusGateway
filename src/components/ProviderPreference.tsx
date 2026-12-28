@@ -35,11 +35,13 @@ export function ProviderPreference() {
   }
 
   const allowed = settings?.preference.allow_remote ?? false;
-  const remoteAvailable = settings?.providers.some((provider) => provider.environment === "external" && provider.active) ?? false;
+  const externalProviders = settings?.providers.filter((provider) => provider.environment === "external" && provider.active) ?? [];
+  const remoteAvailable = externalProviders.length > 0;
+  const externalNames = [...new Set(externalProviders.map((provider) => provider.provider))].join(", ");
   return (
     <section className="space-y-3 rounded-xl border border-white/[0.08] bg-surface p-4">
       <h3 className="font-medium">Model provider preferences</h3>
-      <p className="text-sm text-zinc-400">Nexus prefers the on-premises model. You can also allow the configured external Ollama service to receive the text of a coding task. Document contents and account data stay in Nexus.</p>
+      <p className="text-sm text-zinc-400">Nexus prefers the on-premises model. You can also allow the configured external model services{externalNames ? ` (${externalNames})` : ""} to receive the text of a coding task. Document contents and account data stay in Nexus. If the configured external services change, you will be asked to allow them again.</p>
       {error && <Notice tone="error">{error}</Notice>}
       {settings && <div className="space-y-2 text-sm text-zinc-300">
         <p>{allowed ? "External coding provider allowed" : "On-premises only"}{settings.preference.updated_at ? ` · ${dateLabel(settings.preference.updated_at)}` : ""}</p>
@@ -47,9 +49,9 @@ export function ProviderPreference() {
       </div>}
       {remoteAvailable || allowed ? (
         <button className={allowed ? secondaryButton : solidButton} disabled={saving} onClick={() => void save(!allowed)}>
-          {saving ? "Saving…" : allowed ? "Use on-premises only" : "Allow external Ollama"}
+          {saving ? "Saving…" : allowed ? "Use on-premises only" : "Allow external providers"}
         </button>
-      ) : settings && <p className="text-xs text-zinc-400">An external Ollama service is unavailable.</p>}
+      ) : settings && <p className="text-xs text-zinc-400">No external model service is configured.</p>}
     </section>
   );
 }
