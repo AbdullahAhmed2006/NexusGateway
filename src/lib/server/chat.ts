@@ -10,6 +10,7 @@ import { HttpError } from "./http";
 import { recordTurnMemory } from "./memory";
 import { modelCallsPerDay, permitsRemote, readRoutingPreference } from "./provider-policy";
 import { codeInputFits, generateCode, hasConfiguredModel, ProviderFailure, selectCodeProvider } from "./providers";
+import { runProviderRecovery } from "./provider-recovery";
 import type { CodeProvider } from "./providers";
 import { emptyTrace, planPrompt, registryVersion, renderLocalExample, validatePlan } from "./routing";
 import { localMode } from "./settings";
@@ -156,31 +157,23 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
   const { ownerId } = job;
   const { task, input } = step;
   const allowRemote = job.modelCalls > 0 && job.allowRemote && await permitsRemote(ownerId);
-  let adapter = job.modelCalls > 0 ? await selectCodeProvider(allowRemote, input) : null;
+  let adapter: CodeProvider | null = job.modelCalls > 0 ? await selectCodeProvider(allowRemote, input) : null;
   if (!adapter) return null;
 
-  let repair = false;
-  let failure: ProviderFailure["category"] = "unavailable";
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const output = await dispatchCode(ownerId, adapter, input, repair, deadline, onDispatch);
-      const result: TaskResult = { taskId: task.id, intent: task.intent, kind: "code", ...output };
-      const detail = repair ? "Validated source after one format repair" : "Validated source returned by the selected model";
-      return { entry: adapter.entry, result, status: "complete" as const, detail };
-    } catch (error) {
-      if (!(error instanceof ProviderFailure)) throw error;
-      failure = error.category;
-      if (attempt === 1 || Date.now() >= deadline) break;
-      if (failure === "format") {
-        repair = true;
-        continue;
-      }
-      if (failure !== "unavailable" || adapter.entry.environment === "external" || !allowRemote || !await permitsRemote(ownerId)) break;
-      const fallback = await selectCodeProvider(true, input, adapter.entry.id);
-      if (!fallback) break;
-      adapter = fallback;
-    }
+  const recovery = await runProviderRecovery({
+    initial: adapter,
+    deadline,
+    attempt: (candidate, repair) => dispatchCode(ownerId, candidate, input, repair, deadline, onDispatch),
+    canFallback: async () => allowRemote && await permitsRemote(ownerId),
+    selectFallback: (candidate) => selectCodeProvider(true, input, candidate.entry.id),
+  });
+  adapter = recovery.adapter;
+  if (recovery.ok) {
+    const result: TaskResult = { taskId: task.id, intent: task.intent, kind: "code", ...recovery.output };
+    const detail = recovery.repair ? "Validated source after one format repair" : "Validated source returned by the selected model";
+    return { entry: adapter.entry, result, status: "complete" as const, detail };
   }
+  const failure = recovery.failure;
 
   const details: Record<ProviderFailure["category"], string> = {
     "timed-out": "Model time limit reached",
