@@ -178,3 +178,7 @@ evidence until these boxes are checked on the deployed revision.
       freeze the deployed revision and rehearse the demo on production.
 
 Deployment note 2026-12-28: Supabase project resumed; production sync triggered.
+
+
+Deployment update 2026-12-28: hosted migrations 202612280001-007 applied; Vercel production deploy triggered.
+
