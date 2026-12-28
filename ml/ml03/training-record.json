@@ -1,0 +1,13 @@
+{
+  "model": "meta-llama/Llama-3.2-3B-Instruct",
+  "revision": "pinned-in-notebook-before-run",
+  "method": "QLoRA 4-bit NF4, LoRA r=16 alpha=32 dropout=0.05",
+  "train_split": "data/ml02/train.jsonl",
+  "train_sha256": "e6950f7ade6a38dc2513c949c36e88ea679619937055d42a42d1f0e3ef5e97c3",
+  "dev_sha256": "5b12ca93f76768d795833d845fcd001c27d900d634a4ab211bfe9839a001883f",
+  "seed": 20261228,
+  "epochs": 1,
+  "status": "dry-run-only-not-trained",
+  "serving": "provider pool; register adapter as versioned provider, rollback by disabling adapter version",
+  "limits": "Synthetic/pilot split until full ML-01 dataset rerun; no production quality claim."
+}
