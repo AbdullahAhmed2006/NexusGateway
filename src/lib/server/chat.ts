@@ -249,7 +249,7 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
       if (error instanceof PoolHttpError) {
         const detail = error.status === 429
           ? "Configured model providers are rate limited"
-          : "Configured model providers became unavailable";
+          : `Configured model providers became unavailable (last HTTP ${error.status || "network"})`;
         return {
           entry,
           result: notice(step, detail + ". Edit the prompt to start a new model request."),

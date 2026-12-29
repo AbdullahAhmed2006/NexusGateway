@@ -38,7 +38,7 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     id: "gemini",
     displayName: "Gemini",
     envVar: "NEXUS_GEMINI_KEYS",
-    model: "gemini-2.0-flash",
+    model: "gemini-2.5-flash",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     capabilities: ["code", "chat", "document"],
     costTier: "free-tier",
@@ -64,11 +64,11 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     id: "openrouter",
     displayName: "OpenRouter",
     envVar: "NEXUS_OPENROUTER_KEYS",
-    model: "meta-llama/llama-3.3-70b-instruct:free",
+    model: "openrouter/free",
     baseUrl: "https://openrouter.ai/api/v1",
     capabilities: ["code", "chat"],
     costTier: "free-tier",
-    contextLimit: 131_072,
+    contextLimit: 200_000,
     defaultRpm: 20,
     defaultRpd: 50,
     defaultMaxInFlight: 2,
@@ -646,7 +646,7 @@ export class ProviderPool {
    * Quota check, then dispatch with bounded retries: 429 cools the key
    * down (honouring Retry-After) and retries the next key; 5xx/network
    * failures cool the key down briefly and prefer another provider.
-   * Other 4xx and non-HTTP dispatcher errors are not retried.
+   * Other 4xx (retired model, no free tier, bad key) retry the next provider; non-HTTP dispatcher errors are not retried.
    */
   async execute<T>(
     request: ExecuteRequest,
@@ -725,12 +725,17 @@ export class ProviderPool {
           continue;
         }
         if (error instanceof PoolHttpError) {
+          // A 4xx is often provider/model/key specific (retired model,
+          // no free tier, bad key), so fall through to the next
+          // provider instead of failing the whole request.
           lease.release({ kind: "client-error" });
+          failedProviders.add(lease.provider);
           this.meter({
             userId: request.userId, provider: lease.provider, model: lease.model,
             maskedKeyId: lease.maskedKeyId, latencyMs, status: "client-error", httpStatus: error.status,
           });
-          throw error;
+          lastError = error;
+          continue;
         }
         lease.release({ kind: "aborted" });
         this.meter({
