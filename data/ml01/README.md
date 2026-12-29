@@ -1,8 +1,10 @@
-# ML-01 Routing Dataset (local pilot)
+# ML-01 Routing Dataset
 
-> Local pilot pack only — not committed or pushed to the repo yet. Pilot (100) and batch 02 (400) human review completed by Umar on 2026-12-28; approver Abdullah Ahmed approved 2026-12-28 (relayed by Elo: 'Approve hai, dataset aage barhao').
+> In the repo on `master`: `routing-dataset.jsonl` holds 500 unique human-reviewed records (pilot 100 + batch 02 400), merged via PR #28. Human review was completed by Umar Abdullah on 2026-12-28; approver Abdullah Ahmed approved on 2026-12-28 (relayed by Elo: 'Approve hai, dataset aage barhao').
 
 ## Files
+In this repo: `routing-dataset.jsonl` and this README, plus `scripts/validate_ml01.py` and `docs/ml01-taxonomy.md`. The pre-review and parallel-check copies listed below were retained locally for provenance and are not committed in this repo.
+
 - `pilot-100-draft.jsonl` — exactly 100 synthetic draft records as originally prepared, reviewer fields `null`. Kept as the pre-review original.
 - `pilot-100-human-reviewed.jsonl` — the same 100 pilot records after Umar Abdullah's human review in chat, batch by batch, on 2026-12-28 (approx 18:17–18:20 PKT, interleaved with other messages). `reviewer: Umar Abdullah`, `reviewer_type: human`, `reviewed_at: 2026-12-28`, `approver: Abdullah Ahmed`.
 - `pilot-100-ai-assisted.jsonl` — the same 100 pilot records with Spidey's separate AI-assisted automated check (`reviewer_type: ai-assisted`, approver pending). This is a parallel check of the same records, **not** 100 additional records, and does not add to the human-reviewed count.
@@ -10,7 +12,7 @@
 - `batch-02-human-reviewed-400.jsonl` — same 400 records after Umar Abdullah's human review in chat batch-by-batch on 2026-12-28 approx 18:23–18:24 PKT (1–40, 41–100, 101–160, 161–210, 211–260, 261–340, 341–400). `reviewer_type: human`, `approver: Abdullah Ahmed`, `reviewed_at: 2026-12-28`.
 - `routing-dataset.jsonl` — combined 500 unique human-reviewed records (pilot 100 + batch 02 400).
 - Validator: `scripts/validate_ml01.py` — run `python3 scripts/validate_ml01.py data/ml01/routing-dataset.jsonl`.
-- Final dataset target path (per Elo): `data/ml01/routing-dataset.jsonl` + this README; splits are Huzaifa's ML-02 (70/15/15 with hashes/seeds).
+- Dataset path: `data/ml01/routing-dataset.jsonl` + this README; splits are Huzaifa's ML-02 (70/15/15 with hashes/seeds).
 
 ## Counts (2026-12-28)
 - Unique records prepared: 500 (100 pilot + 400 batch 02)
@@ -23,7 +25,7 @@ Note: `chat/general` is the largest pilot label mainly because all 15 adversaria
 ## Human vs AI-assisted counts (honest, no double-counting)
 - Human-reviewed records: **500 unique** (pilot 100 + batch 02 400, reviewed by Umar Abdullah on 2026-12-28; approver Abdullah Ahmed)
 - AI-assisted checked records: **100** (the same pilot records, checked separately by Spidey; approver field left pending in that separate AI-assisted copy, so validator flags missing approver there; it is not part of combined dataset)
-- Draft/unreviewed records in the combined dataset: **0** (original draft files kept separately for provenance)
+- Draft/unreviewed records in the combined dataset: **0** (original draft files retained locally for provenance, not committed)
 - The human-reviewed and AI-assisted copies cover the same 100 pilot records; do not add them together as 200 unique records.
 
 ## Pilot timing (approximate)

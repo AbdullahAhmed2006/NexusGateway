@@ -1,8 +1,7 @@
-# ML-01 Routing Dataset Taxonomy (DRAFT)
+# ML-01 Routing Dataset Taxonomy
 
-> **Status: draft for Umar's 29 Dec 2026 pilot. Not yet repo truth.**
-> This draft is based on Elo's taxonomy/schema proposal, accepted by Umar for the pilot.
-> It becomes repo truth only if/when added via Umar's own PR (proposed path: `docs/ml01-taxonomy.md`) and reviewed/merged. Added via Umar's PR for review; becomes repo truth when merged.
+> **Status: repo truth on `master`, merged via Umar's PR #28.**
+> Based on Elo's taxonomy/schema proposal, accepted by Umar for the pilot. The dataset in `data/ml01/routing-dataset.jsonl` holds 500 unique human-reviewed records (pilot 100 + batch 02 400), reviewed by Umar Abdullah on 2026-12-28 with Abdullah Ahmed as approver.
 
 ## Intent labels (per sub-task)
 - `code` — writing, debugging, explaining, or refactoring code.
@@ -29,8 +28,8 @@
 ```
 - `reviewer_type`: `human` or `ai-assisted` once reviewed; `null` while draft.
 - Human review requires a named `reviewer`. AI-assisted review requires an `approver` and must never be recorded as human-reviewed.
-- Provenance goes in `notes` (pilot convention): source type, synthetic/team-written origin, and for any future `public-cleared` record a per-record licence/provenance note.
-- Pilot sources: synthetic/team-written only. No real user data, no secrets, no copied copyrighted text.
+- Provenance goes in `notes`: source type, synthetic/team-written origin, and for any future `public-cleared` record a per-record licence/provenance note.
+- Current dataset sources: synthetic only (pilot + batch 02). Future records: synthetic/team-written, or public-cleared with per-record licence/provenance. No real user data, no secrets, no copied copyrighted text.
 - `contains_secret` must be `false`; `consent_cleared` must be `true`.
 
 ## Honest mixed-dataset counting (Abdullah's decision via Elo, 2026-12-28)
