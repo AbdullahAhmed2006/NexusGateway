@@ -217,19 +217,30 @@ export function remoteProviderKey() {
   return createHash("sha256").update(ollamaKey ?? "").update(":").update(poolFingerprint).digest("hex");
 }
 
-function parseCode(content: string): CodeOutput {
-  try {
-    const result: unknown = JSON.parse(content);
-    if (!result || typeof result !== "object") throw new Error("Missing source");
-    const { summary, language, code } = result as Partial<CodeOutput>;
-    if (typeof summary !== "string" || summary.length > 500
-      || typeof language !== "string" || !/^[a-zA-Z0-9_+#-]{1,24}$/.test(language)
-      || typeof code !== "string" || !code.trim() || code.length > 12000) throw new Error("Invalid source");
-    return { summary: summary.trim() || "Generated source", language: language.toLowerCase(), code };
-  } catch {
-    throw new ProviderFailure("format");
+export function parseCodeOutput(content: string): CodeOutput {
+  const candidates = [content.trim()];
+  const fenced = content.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) candidates.push(fenced[1].trim());
+  const start = content.indexOf("{"); const end = content.lastIndexOf("}");
+  if (start >= 0 && end > start) candidates.push(content.slice(start, end + 1));
+  for (const candidate of candidates) {
+    try {
+      const result: unknown = JSON.parse(candidate);
+      if (!result || typeof result !== "object") continue;
+      const { summary, language, code } = result as Partial<CodeOutput>;
+      if (typeof code !== "string" || !code.trim() || code.length > 12000) continue;
+      const lang = typeof language === "string" && /^[a-zA-Z0-9_+#-]{1,24}$/.test(language) ? language.toLowerCase() : "text";
+      const sum = typeof summary === "string" && summary.trim() ? summary.trim().slice(0, 500) : "Generated source";
+      return { summary: sum, language: lang, code };
+    } catch { /* try next candidate */ }
   }
+  const codeFence = content.match(/```([a-zA-Z0-9_+#-]{1,24})?\s*\n([\s\S]*?)```/);
+  if (codeFence && codeFence[2].trim() && codeFence[2].length <= 12000) {
+    return { summary: "Generated source", language: (codeFence[1] || "text").toLowerCase(), code: codeFence[2].trim() };
+  }
+  throw new ProviderFailure("format");
 }
+function parseCode(content: string): CodeOutput { return parseCodeOutput(content); }
 
 function codeRules(repair: boolean) {
   return "Answer with a JSON object containing summary, language and code. "
@@ -366,7 +377,7 @@ export async function generateCodeViaPool(options: {
           body: JSON.stringify({
             model: lease.model,
             temperature: 0,
-            max_tokens: 1024,
+            max_tokens: 2048,
             messages: [
               { role: "system", content: codeRules(repair) },
               { role: "user", content: input },
