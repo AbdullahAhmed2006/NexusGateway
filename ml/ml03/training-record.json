@@ -1,6 +1,6 @@
 {
   "model": "meta-llama/Llama-3.2-3B-Instruct",
-  "revision": "pinned-in-notebook-before-run",
+  "revision": "missing - exact HF revision not recorded",
   "method": "QLoRA 4-bit NF4, LoRA r=16 alpha=32 dropout=0.05",
   "train_split": "data/ml02/train.jsonl",
   "train_sha256": "52d344d3da2ec58b202df9da3b9d0f56cfa448ca1cda1a0db7d09abe54139ae5",
@@ -12,11 +12,12 @@
   "limits": "Synthetic/pilot split until full ML-01 dataset rerun; no production quality claim.",
   "colab_notebook": "https://colab.research.google.com/drive/1Bvvk27y21RbHZ_FykZ5w7Eou1VDFiaZM",
   "gpu": "Tesla T4",
-  "smoke_model": "Qwen/Qwen2.5-0.5B-Instruct",
   "examples": 24,
   "steps": 12,
   "loss_first": 4.4258,
   "loss_last": 2.0066,
-  "blocker": "meta-llama/Llama-3.2-3B-Instruct gated 401",
-  "peak_gpu_gb": 3.82
+  "peak_gpu_gb": 3.82,
+  "run_type": "24-example small run, not full training",
+  "adapter": "saved in Colab runtime /content/ml03_llama_qlora_adapter, not committed",
+  "eval": "missing - no eval run yet"
 }
