@@ -57,9 +57,9 @@ conservative per-key RPM/RPD/max-in-flight defaults:
 
 | Provider   | Model                                   | RPM | RPD  | In-flight |
 |------------|-----------------------------------------|-----|------|-----------|
-| Gemini     | `gemini-2.0-flash`                      | 15  | 1500 | 2         |
+| Gemini     | `gemini-2.5-flash`                      | 15  | 1500 | 2         |
 | Groq       | `llama-3.3-70b-versatile`               | 30  | 1000 | 2         |
-| OpenRouter | `meta-llama/llama-3.3-70b-instruct:free` | 20 | 50   | 2         |
+| OpenRouter | `openrouter/free` | 20 | 50   | 2         |
 
 These defaults are starting points, not verified account limits — check
 them against each provider dashboard for the actual keys and adjust in
@@ -79,7 +79,8 @@ dispatch budget and the number of capable keys):
 - HTTP 5xx or network failure: the key cools down briefly (15s,
   escalating with consecutive failures) and the retry prefers a
   different provider.
-- Other 4xx and malformed-output errors are not retried on another key.
+- Other 4xx (retired model, no free tier for that model, bad key) retry
+  the next provider; malformed-output errors are not retried on another key.
 
 ## Fair queue
 

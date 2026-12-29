@@ -36,6 +36,7 @@ test("IR-03 registry covers Gemini, Groq and OpenRouter env key lists", () => {
     assert.ok(entry.capabilities.includes("code"));
     assert.ok(entry.contextLimit > 0 && entry.defaultRpm > 0 && entry.defaultRpd > 0);
   }
+  assert.deepEqual(providerRegistry.map((e) => e.model), ["gemini-2.5-flash", "llama-3.3-70b-versatile", "openrouter/free"]);
   assert.deepEqual(parseKeyList(" a, b ,,a, c "), ["a", "b", "c"]);
   assert.deepEqual(parseKeyList(undefined), []);
   assert.deepEqual(parseKeyList(""), []);
@@ -209,20 +210,22 @@ test("IR-03 5xx falls back to another provider", async () => {
   assert.equal(geminiKey.lastError, "server-error");
 });
 
-test("IR-03 non-retryable 4xx and dispatcher errors are not retried", async () => {
-  const pool = new ProviderPool({ env: fakeEnv(), meteringSink: silent });
+test("IR-03 provider-specific 4xx falls back, dispatcher errors are not retried", async () => {
+  const pool = new ProviderPool({ env: fakeEnv({ NEXUS_GROQ_KEYS: "fake-groq-a" }), meteringSink: silent });
   let calls = 0;
-  await assert.rejects(
-    pool.execute({ userId: "u1" }, async () => { calls++; throw new PoolHttpError(400); }),
-    (error) => error instanceof PoolHttpError && error.status === 400,
-  );
-  assert.equal(calls, 1);
+  const recovered = await pool.execute({ userId: "u1" }, async (lease) => {
+    calls++;
+    if (lease.provider === "gemini") throw new PoolHttpError(404);
+    return { value: "fallback-ok" };
+  });
+  assert.equal(recovered.value, "fallback-ok");
+  assert.equal(calls, 2);
   const format = new Error("format");
   await assert.rejects(
     pool.execute({ userId: "u1" }, async () => { calls++; throw format; }),
     (error) => error === format,
   );
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
 });
 
 test("IR-03 per-user quota is checked before pool allocation", async () => {
