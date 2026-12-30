@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check } from "lucide-react";
+import { haptic } from "../lib/theme";
 
 /** Press-and-hold to confirm a destructive action. Keyboard users hold
  * Enter or Space the same way; releasing early cancels. Progress fill is
@@ -31,6 +32,7 @@ export function HoldButton({ label, holdMs = 900, disabled, onConfirm }: {
       if (pct >= 1) {
         raf.current = null;
         setDone(true);
+        haptic([18, 40, 18]);
         onConfirm();
         return;
       }

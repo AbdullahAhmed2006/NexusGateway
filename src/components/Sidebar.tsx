@@ -6,6 +6,8 @@ import { ChevronDown, CircleHelp, Files, GitBranch, LayoutGrid, LogOut, MessageS
 import type { SignedIn, Thread, View } from "../lib/types";
 import { fieldClass, solidButton } from "../lib/ui";
 import { Logo } from "./Logo";
+import { ThemeControls } from "./ThemeControls";
+import { haptic } from "../lib/theme";
 import { onboardingSteps, showOnboarding } from "../lib/onboarding";
 
 const navigation = [
@@ -52,7 +54,7 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
   return (
     <>
       {open && <button className="absolute inset-0 z-30 bg-black/65 lg:hidden" onClick={onClose} aria-label="Close navigation overlay" />}
-      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-r border-white/[0.07] bg-[#13141b]/90 backdrop-blur-xl lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
+      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`ng-glass absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-y-0 border-l-0 lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4">
           <Logo size={25} />
           <span className="flex-1 text-base font-semibold tracking-tight">Nexus Gateway</span>
@@ -61,10 +63,10 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
         <div className="shrink-0 space-y-4 px-4 pt-4">
           <button className={`${solidButton} w-full justify-center`} disabled={disabled} onClick={onNew}><Plus size={17} aria-hidden="true" /> New conversation</button>
           <nav aria-label="Workspace pages" className="space-y-0.5">
-            {navigation.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => onNavigate(id)}
+            {navigation.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => { haptic(8); onNavigate(id); }}
               aria-current={id === currentView ? "page" : undefined}
-              className={`flex w-full items-center gap-2 rounded-lg px-4 py-2 text-left text-sm transition ${
-                id === currentView ? "bg-indigo-500/15 text-indigo-100" : "text-zinc-300 hover:bg-white/[0.05]"
+              className={`ng-nav-item flex w-full items-center gap-2 rounded-lg px-4 py-2 text-left text-sm ${
+                id === currentView ? "ng-nav-active font-medium" : "text-zinc-300 hover:bg-white/[0.05]"
               }`}><Icon size={16} aria-hidden="true" /> {label}</button>)}
           </nav>
         </div>
@@ -104,9 +106,12 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
             </summary>
             {prototypes.map((page) => <button key={page.id} onClick={() => onNavigate(page.id)} className="block w-full rounded-lg px-4 py-2 text-left text-xs text-zinc-300 hover:bg-white/[0.05]">{page.label}</button>)}
           </details>}
+          <div className="border-t border-white/[0.07] px-4 py-3">
+            <ThemeControls compact />
+          </div>
           <div className="flex items-center gap-2 border-t border-white/[0.07] px-4 py-4">
             <button aria-label="Manage your account" onClick={() => onNavigate("account")} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/[0.05]">
-              <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-300/20 bg-indigo-500/20 text-xs font-semibold text-indigo-100">
+              <span className="ng-accent-bg flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-white">
                 {account.profile.has_avatar ? <img src={`/api/user/avatar?v=${encodeURIComponent(account.profile.updated_at)}`} alt="" className="size-full object-cover" /> : account.profile.name[0]?.toUpperCase()}
               </span>
               <span className="min-w-0">

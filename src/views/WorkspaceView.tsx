@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, LoaderCircle, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
 import { SkeletonRows } from "../components/Skeleton";
 import { HoldButton } from "../components/HoldButton";
 import { CodeBlock } from "../components/CodeBlock";
@@ -14,6 +14,7 @@ import { revisionLabel } from "../lib/prompt-revisions";
 import { appendTranscript } from "../lib/voice-capture";
 import type { CitationPreview, Intent, RouteTrace, Thread, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
+import { haptic } from "../lib/theme";
 
 type Props = {
   thread: Thread | null;
@@ -107,6 +108,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   function send(event?: FormEvent) {
     event?.preventDefault();
     if (!prompt.trim() || busy || loading) return;
+    haptic(14);
     onSend(prompt.trim(), intent === "auto" ? null : intent, revising);
     setPrompt("");
     setRevising(null);
@@ -147,14 +149,14 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-6 sm:px-8 sm:py-8">
           {loading && <SkeletonRows label="Loading conversation" />}
           {!visible.length && !busy && !loading && (
-            <section className="my-auto py-8 text-center sm:py-16">
-              <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl border border-indigo-300/20 bg-indigo-500/15 text-indigo-200"><Sparkles size={23} /></div>
+            <section className="ng-enter my-auto py-8 text-center sm:py-16">
+              <div className="ng-accent-bg ng-float mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl text-white shadow-lg"><Sparkles size={26} /></div>
               <h2 className="text-2xl font-semibold tracking-tight">Start a conversation</h2>
               <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-zinc-400">Try a code example or search your uploaded documents. Open the routing trace to see which steps ran.</p>
-              <div className="mx-auto mt-8 grid max-w-lg gap-2 text-left">
-                {suggestions.map((suggestion) => <button key={suggestion} onClick={() => { setPrompt(suggestion); textarea.current?.focus(); }}
-                  className="flex items-center gap-3 rounded-xl border border-white/[0.08] border-white/[0.08] bg-white/[0.04] backdrop-blur-md px-4 py-4 text-left text-sm text-zinc-200 hover:border-indigo-400/40 hover:bg-indigo-500/10">
-                  <MessageSquare size={16} className="shrink-0 text-indigo-300" /> {suggestion}
+              <div className="ng-stagger mx-auto mt-8 grid max-w-lg gap-3 text-left">
+                {suggestions.map((suggestion) => <button key={suggestion} onClick={() => { haptic(10); setPrompt(suggestion); textarea.current?.focus(); }}
+                  className="ng-glass-soft ng-card-hover flex items-center gap-3 rounded-xl px-4 py-4 text-left text-sm text-zinc-200">
+                  <MessageSquare size={16} className="ng-accent-text shrink-0" /> {suggestion}
                 </button>)}
               </div>
             </section>
@@ -162,11 +164,11 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           <div className="min-w-0 space-y-6" aria-label="Conversation">
             {visible.map((turn) => <article key={turn.request_id} className="min-w-0 space-y-4">
               <div className="ml-auto w-fit max-w-[90%]">
-                <div className="whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
+                <div className="ng-accent-bg ng-enter whitespace-pre-wrap break-words rounded-2xl rounded-tr-md px-4 py-3 text-sm leading-6 text-white shadow-lg">{turn.prompt}</div>
                 {revisionLabel(visible, turn) && <p className="mt-1 text-right text-xs text-zinc-400">{revisionLabel(visible, turn)}</p>}
               </div>
-              <div className="rounded-2xl border border-white/[0.08] bg-white/[0.03] p-4 shadow-lg shadow-black/20 backdrop-blur-md sm:p-6">
-                <p className="mb-4 flex items-center gap-2 text-base font-semibold text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway</p>
+              <div className="ng-glass ng-enter rounded-2xl p-4 sm:p-6">
+                <p className="mb-4 flex items-center gap-2 text-base font-semibold text-zinc-100"><Sparkles size={16} className="ng-accent-text" /> Nexus Gateway</p>
                 <div className="space-y-4">{turn.results?.length ? turn.results.map((result) => result.kind === "artifact" ? (
                   <button key={`${result.taskId}-artifact`} type="button" className={secondaryButton} onClick={() => downloadText(result.file.name, result.file.text)}>
                     <Download size={14} /> {result.summary}
@@ -208,7 +210,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                 </div>
               </div>
             </article>)}
-            {busy && <p role="status" aria-live="polite" className="text-sm text-indigo-200">Receiving response…</p>}
+            {busy && <p role="status" aria-live="polite" className="ng-accent-text flex items-center gap-2 text-sm"><LoaderCircle size={16} aria-hidden="true" className="ng-spinner" /> Receiving response…</p>}
           </div>
         </div>
       </div>
@@ -225,7 +227,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             <span>Revising an earlier prompt — sending saves a new revision and keeps the original.</span>
             <button type="button" className={secondaryButton} onClick={() => setRevising(null)}>Cancel revision</button>
           </div>}
-          <div aria-busy={busy} className="rounded-2xl border border-indigo-300/20 bg-white/[0.04] shadow-xl shadow-black/25 backdrop-blur-xl focus-within:border-indigo-300/50">
+          <div aria-busy={busy} className="ng-glass ng-composer rounded-2xl">
             <textarea ref={textarea} className="block w-full resize-y rounded-t-2xl bg-transparent px-4 py-4 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
               value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask Nexus Gateway" aria-label="Ask Nexus Gateway"
               rows={2} maxLength={12000} onKeyDown={(event) => {

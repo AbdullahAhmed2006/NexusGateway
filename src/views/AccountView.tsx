@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Laptop, ShieldCheck, UserRound } from "lucide-react";
+import { Laptop, Palette, ShieldCheck, UserRound } from "lucide-react";
 import { AuthenticatorForm } from "../components/AuthenticatorForm";
+import { ThemeControls } from "../components/ThemeControls";
 import { Notice } from "../components/Notice";
 import { api, dateLabel, errorMessage, json } from "../lib/client";
 import type { DeviceSession, Profile, SignedIn } from "../lib/types";
@@ -90,7 +91,7 @@ export function AccountView({ account, onSessionChange, onSignedOut }: {
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto grid max-w-5xl gap-5 px-4 py-6 sm:px-7 xl:grid-cols-2">
+      <div className="ng-stagger mx-auto grid max-w-5xl gap-5 px-4 py-6 sm:px-7 xl:grid-cols-2">
         <section className="space-y-4 rounded-2xl border border-white/[0.08] bg-surface p-5">
           <h2 className="flex items-center gap-2 font-semibold"><UserRound size={18} className="text-indigo-300" /> Profile</h2>
           {profileStatus && <Notice tone={profileStatus.error ? "error" : "success"}>{profileStatus.message}</Notice>}
@@ -111,6 +112,10 @@ export function AccountView({ account, onSessionChange, onSignedOut }: {
           </form>
         </section>
         <div className="space-y-5">
+          <section className="ng-glass space-y-4 rounded-2xl p-5">
+            <h2 className="flex items-center gap-2 font-semibold"><Palette size={18} className="ng-accent-text" /> Appearance</h2>
+            <ThemeControls />
+          </section>
           <section className="space-y-4 rounded-2xl border border-white/[0.08] bg-surface p-5">
             <h2 className="flex items-center gap-2 font-semibold"><ShieldCheck size={18} className="text-indigo-300" /> Two-factor authentication</h2>
             <AuthenticatorForm active={account.authenticator} remaining={account.recoveryCodesRemaining}
