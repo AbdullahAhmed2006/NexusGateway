@@ -35,7 +35,7 @@ export default function ConfirmLink() {
     <main className="mx-auto mt-16 max-w-md px-5 text-zinc-100">
       <div className="space-y-4 rounded-2xl border border-zinc-800 bg-surface p-6">
         <MailCheck className="text-indigo-300" size={24} />
-        <h1 className="text-xl font-semibold">{link?.purpose === "reset" ? "Open password reset" : "Verify your email"}</h1>
+        <h1 className="text-2xl font-semibold">{link?.purpose === "reset" ? "Open password reset" : "Verify your email"}</h1>
         {error && <Notice tone="error">{error}</Notice>}
         {link && !link.token && <Notice tone="error">This link is incomplete. Request a new one.</Notice>}
         <div className="flex flex-wrap gap-2">

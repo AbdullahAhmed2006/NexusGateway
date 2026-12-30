@@ -10,6 +10,7 @@ import { api, errorMessage } from "./lib/client";
 import { INITIAL_ARTIFACTS } from "./lib/data";
 import type { KindFilter, Plan, Range, SessionView, SignedIn, View } from "./lib/types";
 import { secondaryButton } from "./lib/ui";
+import { initTheme } from "./lib/theme";
 import { AccountGate } from "./views/AccountGate";
 import { AccountView } from "./views/AccountView";
 import { AnalyticsView } from "./views/AnalyticsView";
@@ -49,6 +50,8 @@ function WorkspaceShell({ account, refresh, clear }: {
   const [galleryFilter, setGalleryFilter] = useState<KindFilter>("all");
   const workspace = useWorkspace(refresh);
   const navToggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => { initTheme(); }, []);
 
   // Mobile drawer: Escape closes it and focus returns to the toggle, so
   // keyboard users are never stranded in a hidden navigation panel.
@@ -103,11 +106,13 @@ function WorkspaceShell({ account, refresh, clear }: {
         onClose={() => setSidebarOpen(false)} onNavigate={navigate} onNew={() => openThread(null)}
         onThread={openThread} onSignOut={() => void signOut()} />
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4 sm:px-7">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div aria-hidden="true" className="ng-orb ng-orb-a z-0 -top-32 right-0 h-96 w-96" />
+        <div aria-hidden="true" className="ng-orb ng-orb-b z-0 bottom-0 left-1/3 h-80 w-80" />
+        <header className="relative z-10 flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4 sm:px-8">
           <button ref={navToggleRef} aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="nexus-sidebar" className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-zinc-800 text-zinc-200 hover:bg-zinc-800 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={18} aria-hidden="true" /></button>
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{title}</h1>
-          <div className="flex shrink-0 items-center gap-1.5 text-xs text-indigo-200" role="status" aria-live="polite">
+          <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold tracking-tight">{title}</h1>
+          <div className="ng-accent-text flex shrink-0 items-center gap-2 text-xs" role="status" aria-live="polite">
             <Radio size={15} aria-hidden="true" />
             <span>{workspace.busy ? "Streaming" : "Local routing"}</span>
           </div>
@@ -115,7 +120,7 @@ function WorkspaceShell({ account, refresh, clear }: {
         {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}
         {prototype && showPrototypes && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
 
-        <main id="main-content" tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+        <main id="main-content" tabIndex={-1} key={effectiveView} className="ng-enter relative z-10 flex min-h-0 min-w-0 flex-1 flex-col outline-none">
         {effectiveView === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
           loading={workspace.loading} busy={workspace.busy} error={workspace.error}
           failed={workspace.failed} onlineMode={account.mode} onSend={workspace.send} onCancel={workspace.cancel}
@@ -164,7 +169,7 @@ export default function App() {
   }, [refresh]);
 
   if (!session) {
-    return <main className="mx-auto max-w-lg space-y-5 px-5 py-14 text-zinc-100">
+    return <main className="mx-auto max-w-lg space-y-6 px-6 py-16 text-zinc-100">
       <div className="flex items-center gap-3 font-semibold"><Logo size={25} /> Nexus Gateway</div>
       {openingError ? <>
         <Notice tone="error">{openingError}</Notice>

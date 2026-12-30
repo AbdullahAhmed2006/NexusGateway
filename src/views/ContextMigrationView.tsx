@@ -97,7 +97,7 @@ export function ContextMigrationView({ onNavigate }: { onNavigate: (view: View) 
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[800px] space-y-5 px-6 py-8 lg:px-8">
         <div>
-          <h2 className="text-xl font-bold tracking-[-0.01em] text-zinc-100">
+          <h2 className="text-2xl font-bold tracking-[-0.01em] text-zinc-100">
             Context migration, checkpoints &amp; conflicts
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-zinc-400">

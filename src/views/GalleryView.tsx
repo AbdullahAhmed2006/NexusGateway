@@ -51,7 +51,7 @@ export function GalleryView({
         <div className="mx-auto w-full max-w-[1120px] px-6 py-8 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <h2 className="text-xl font-semibold tracking-[-0.01em]">Artifacts</h2>
+              <h2 className="text-2xl font-semibold tracking-[-0.01em]">Artifacts</h2>
               <p className="mt-1 text-sm text-zinc-500">{artifacts.length} files generated in your sessions</p>
             </div>
             <label className="relative block w-full sm:w-64">
@@ -64,7 +64,7 @@ export function GalleryView({
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder="Search files"
-                className={`${inputClass} !h-9 pl-9 !text-[13px]`}
+                className={`${inputClass} !h-9 pl-9 !text-sm`}
               />
             </label>
           </div>
@@ -78,14 +78,14 @@ export function GalleryView({
                   role="tab"
                   aria-selected={filter === f.key}
                   onClick={() => onFilterChange(f.key)}
-                  className={`flex h-8 items-center gap-2 rounded-full px-3.5 text-[13px] font-medium transition duration-150 ${
+                  className={`flex h-8 items-center gap-2 rounded-full px-4 text-sm font-medium transition duration-150 ${
                     filter === f.key
-                      ? "bg-zinc-100 text-black"
+                      ? "-translate-y-0.5 bg-zinc-100 text-black shadow-lg shadow-black/30"
                       : "border border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                   }`}
                 >
                   {f.label}
-                  <span className={`font-mono text-[11px] ${filter === f.key ? "text-zinc-500" : "text-zinc-600"}`}>
+                  <span className={`rounded-full px-2 py-0.5 font-mono text-xs ${filter === f.key ? "bg-black/10 text-zinc-700" : "bg-white/[0.06] text-zinc-400"}`}>
                     {count}
                   </span>
                 </button>
@@ -97,13 +97,13 @@ export function GalleryView({
             <div className="mt-16 flex flex-col items-center text-center">
               <FileText size={28} strokeWidth={1.5} className="text-zinc-600" />
               <p className="mt-4 text-sm font-medium">No files match</p>
-              <p className="mt-1 text-[13px] text-zinc-500">Try another name or file type.</p>
+              <p className="mt-1 text-sm text-zinc-500">Try another name or file type.</p>
               <button
                 onClick={() => {
                   onQueryChange("");
                   onFilterChange("all");
                 }}
-                className="mt-5 h-9 rounded-lg border border-zinc-800 bg-zinc-900 px-4 text-[13px] font-medium text-zinc-200 transition duration-150 hover:border-zinc-700"
+                className="mt-6 h-10 rounded-lg border border-zinc-800 bg-zinc-900 px-4 text-sm font-medium text-zinc-200 transition duration-150 hover:border-zinc-700"
               >
                 Clear filters
               </button>
@@ -113,7 +113,7 @@ export function GalleryView({
               {visible.map((a) => (
                 <div
                   key={a.id}
-                  className="group overflow-hidden rounded-xl border border-zinc-800/50 bg-surface transition duration-150 hover:-translate-y-0.5 hover:border-zinc-700"
+                  className={`group overflow-hidden rounded-xl border bg-surface transition duration-150 hover:-translate-y-0.5 hover:border-zinc-700 ${preview?.id === a.id ? "-translate-y-1 border-indigo-300/50 shadow-xl shadow-black/30 ring-1 ring-indigo-300/40" : "border-zinc-800/50"}`}
                 >
                   <button
                     onClick={() => setPreview(a)}
@@ -121,12 +121,12 @@ export function GalleryView({
                     className="relative block aspect-[4/3] w-full bg-zinc-950"
                   >
                     <ArtifactThumb kind={a.kind} />
-                    <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-[13px] font-medium text-zinc-50 opacity-0 transition duration-150 group-hover:opacity-100">
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-sm font-medium text-zinc-50 opacity-0 transition duration-150 group-hover:opacity-100">
                       Preview
                     </span>
                   </button>
                   <div className="p-3">
-                    <p className="truncate text-[13px] font-medium">{a.name}</p>
+                    <p className="truncate text-sm font-medium">{a.name}</p>
                     <div className="mt-1 flex items-center justify-between text-xs">
                       <span className={KIND_META[a.kind].text}>
                         {KIND_META[a.kind].label} · {a.source}
@@ -175,7 +175,7 @@ export function GalleryView({
             <div className="aspect-[16/9] bg-zinc-950">
               <ArtifactThumb kind={preview.kind} />
             </div>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-5 py-4 text-[13px]">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-6 py-4 text-sm">
               {[
                 ["Type", KIND_META[preview.kind].label],
                 ["Generated by", preview.source],
@@ -192,17 +192,17 @@ export function GalleryView({
                 <dd className="mt-0.5 truncate text-zinc-200">{preview.session}</dd>
               </div>
             </dl>
-            <div className="flex gap-3 border-t border-zinc-800 px-5 py-4">
+            <div className="flex gap-3 border-t border-zinc-800 px-6 py-4">
               <button
                 onClick={() => onDownload(preview.id)}
-                className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-100 text-[13px] font-medium text-black transition duration-150 hover:bg-white active:scale-[0.98]"
+                className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-zinc-100 text-sm font-medium text-black transition duration-150 hover:bg-white active:scale-[0.98]"
               >
                 {downloadIcon(preview.id, 14)}
                 {downloadLabel(preview.id)}
               </button>
               <button
                 onClick={() => onNavigate("workspace")}
-                className="h-9 flex-1 rounded-lg border border-zinc-800 bg-zinc-900 text-[13px] font-medium text-zinc-200 transition duration-150 hover:border-zinc-700 active:scale-[0.98]"
+                className="h-9 flex-1 rounded-lg border border-zinc-800 bg-zinc-900 text-sm font-medium text-zinc-200 transition duration-150 hover:border-zinc-700 active:scale-[0.98]"
               >
                 Open in chat
               </button>

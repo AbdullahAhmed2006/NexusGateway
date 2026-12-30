@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, LoaderCircle, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { SkeletonRows } from "../components/Skeleton";
+import { HoldButton } from "../components/HoldButton";
 import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
 import { VoiceCapture } from "../components/VoiceCapture";
@@ -12,6 +14,7 @@ import { revisionLabel } from "../lib/prompt-revisions";
 import { appendTranscript } from "../lib/voice-capture";
 import type { CitationPreview, Intent, RouteTrace, Thread, Turn } from "../lib/types";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
+import { haptic } from "../lib/theme";
 
 type Props = {
   thread: Thread | null;
@@ -51,19 +54,19 @@ function showAnswer(answer: string) {
 function Trace({ steps, version, repairedPlan }: RouteTrace) {
   if (!steps.length) return null;
   return (
-    <details className="rounded-xl border border-indigo-300/15 bg-indigo-500/[0.06] p-3">
+    <details className="rounded-xl border border-indigo-300/15 bg-indigo-500/[0.06] p-4 backdrop-blur-md">
       <summary className="cursor-pointer text-sm font-medium text-indigo-200">
         Routing trace <span className="ml-1 text-xs font-normal text-zinc-400">{steps.length} {steps.length === 1 ? "step" : "steps"} · profile v{version}</span>
       </summary>
       {repairedPlan && <p className="mt-2 text-xs text-zinc-300">The router kept instructions that continue the previous task together.</p>}
       <ol className="mt-2 space-y-2">
-        {steps.map((step, index) => <li key={step.id} className="rounded-lg border border-white/[0.07] bg-canvas/65 px-3 py-2.5">
+        {steps.map((step, index) => <li key={step.id} className="rounded-lg border border-white/[0.07] bg-canvas/65 px-4 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium capitalize"><GitBranch size={15} className="text-indigo-300" /> {step.intent}</span>
             <span className={`text-xs capitalize ${["blocked", "failed"].includes(step.status) ? "text-amber-200" : "text-emerald-200"}`}>{step.status} · {step.durationMs} ms</span>
           </div>
           <p className="mt-1 text-xs text-zinc-300">{step.detail}{step.dependsOn.length ? ` · After step ${steps.findIndex((item) => item.id === step.dependsOn[0]) + 1}` : index ? " · Independent step" : ""}</p>
-          <p className="mt-1 break-all font-mono text-[11px] text-zinc-400">{step.provider}{step.model ? ` · ${step.model}` : ""} · {step.profile}</p>
+          <p className="mt-1 break-all font-mono text-xs text-zinc-400">{step.provider}{step.model ? ` · ${step.model}` : ""} · {step.profile}</p>
         </li>)}
       </ol>
     </details>
@@ -105,6 +108,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
   function send(event?: FormEvent) {
     event?.preventDefault();
     if (!prompt.trim() || busy || loading) return;
+    haptic(14);
     onSend(prompt.trim(), intent === "auto" ? null : intent, revising);
     setPrompt("");
     setRevising(null);
@@ -112,7 +116,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
 
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="border-b border-white/[0.06] px-4 py-2.5 sm:px-7">
+      <div className="border-b border-white/[0.06] px-4 py-2 sm:px-8">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-2">
           <button type="button" className={secondaryButton} aria-expanded={inspector} onClick={() => setInspector(!inspector)}>
             <Files size={14} /> Inspector
@@ -134,7 +138,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
               <Pin size={14} /> {thread.pinned ? "Unpin" : "Pin"}
             </button>
             {confirmArchive ? <>
-              <button className={solidButton} onClick={() => void onThreadUpdate({ archived: true }).catch(() => null)}>Confirm archive</button>
+              <HoldButton label="Hold to archive" disabled={busy} onConfirm={() => void onThreadUpdate({ archived: true }).catch(() => null)} />
               <button className={secondaryButton} onClick={() => setConfirmArchive(false)}>Cancel</button>
             </> : <button className={secondaryButton} disabled={busy || loading} onClick={() => setConfirmArchive(true)}><Archive size={14} /> Archive</button>}
           </>)}
@@ -142,17 +146,17 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
       </div>
       {inspector && <WorkspaceInspector turns={turns} latest={visible.at(-1)} busy={busy} onClose={() => setInspector(false)} />}
       <div className="min-h-0 flex-1 overflow-y-auto" ref={scroll}>
-        <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-5 sm:px-7 sm:py-8">
-          {loading && <p role="status" aria-live="polite" className="text-sm text-zinc-400">Loading conversation…</p>}
+        <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-6 sm:px-8 sm:py-8">
+          {loading && <SkeletonRows label="Loading conversation" />}
           {!visible.length && !busy && !loading && (
-            <section className="my-auto py-8 text-center sm:py-16">
-              <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl border border-indigo-300/20 bg-indigo-500/15 text-indigo-200"><Sparkles size={23} /></div>
-              <h2 className="text-2xl font-semibold tracking-tight sm:text-4xl">Start a conversation</h2>
-              <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-zinc-400">Try a code example or search your uploaded documents. Open the routing trace to see which steps ran.</p>
-              <div className="mx-auto mt-6 grid max-w-lg gap-2 text-left">
-                {suggestions.map((suggestion) => <button key={suggestion} onClick={() => { setPrompt(suggestion); textarea.current?.focus(); }}
-                  className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-surface px-3.5 py-3 text-left text-sm text-zinc-200 hover:border-indigo-400/40 hover:bg-indigo-500/10">
-                  <MessageSquare size={16} className="shrink-0 text-indigo-300" /> {suggestion}
+            <section className="ng-enter my-auto py-8 text-center sm:py-16">
+              <div className="ng-accent-bg ng-float mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl shadow-lg"><Sparkles size={26} /></div>
+              <h2 className="text-2xl font-semibold tracking-tight">Start a conversation</h2>
+              <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-zinc-400">Try a code example or search your uploaded documents. Open the routing trace to see which steps ran.</p>
+              <div className="ng-stagger mx-auto mt-8 grid max-w-lg gap-3 text-left">
+                {suggestions.map((suggestion) => <button key={suggestion} onClick={() => { haptic(10); setPrompt(suggestion); textarea.current?.focus(); }}
+                  className="ng-glass-soft ng-card-hover flex items-center gap-3 rounded-xl px-4 py-4 text-left text-sm text-zinc-200">
+                  <MessageSquare size={16} className="ng-accent-text shrink-0" /> {suggestion}
                 </button>)}
               </div>
             </section>
@@ -160,12 +164,12 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           <div className="min-w-0 space-y-6" aria-label="Conversation">
             {visible.map((turn) => <article key={turn.request_id} className="min-w-0 space-y-4">
               <div className="ml-auto w-fit max-w-[90%]">
-                <div className="whitespace-pre-wrap break-words rounded-2xl rounded-tr-md bg-[#242641] px-4 py-3 text-sm leading-6 text-zinc-100">{turn.prompt}</div>
-                {revisionLabel(visible, turn) && <p className="mt-1 text-right text-[11px] text-zinc-400">{revisionLabel(visible, turn)}</p>}
+                <div className="ng-accent-bg ng-enter whitespace-pre-wrap break-words rounded-2xl rounded-tr-md px-4 py-3 text-sm font-medium leading-6 shadow-lg">{turn.prompt}</div>
+                {revisionLabel(visible, turn) && <p className="mt-1 text-right text-xs text-zinc-400">{revisionLabel(visible, turn)}</p>}
               </div>
-              <div className="rounded-2xl border border-white/[0.07] bg-surface p-3.5 sm:p-5">
-                <p className="mb-3 flex items-center gap-2 text-sm font-medium text-zinc-100"><Sparkles size={16} className="text-indigo-300" /> Nexus Gateway</p>
-                <div className="space-y-3">{turn.results?.length ? turn.results.map((result) => result.kind === "artifact" ? (
+              <div className="ng-glass ng-enter rounded-2xl p-4 sm:p-6">
+                <p className="mb-4 flex items-center gap-2 text-base font-semibold text-zinc-100"><Sparkles size={16} className="ng-accent-text" /> Nexus Gateway</p>
+                <div className="space-y-4">{turn.results?.length ? turn.results.map((result) => result.kind === "artifact" ? (
                   <button key={`${result.taskId}-artifact`} type="button" className={secondaryButton} onClick={() => downloadText(result.file.name, result.file.text)}>
                     <Download size={14} /> {result.summary}
                   </button>
@@ -174,7 +178,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                     {turn.trace.steps.length > 1 && <h3 className="text-xs font-semibold capitalize text-indigo-200">{result.intent}</h3>}
                     <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{result.summary}</p>
                     {result.kind === "code" && <CodeBlock code={result.code} language={result.language} />}
-                    {result.kind === "evidence" && <blockquote className="space-y-2 rounded-lg border border-zinc-700 px-3 py-2 text-sm">
+                    {result.kind === "evidence" && <blockquote className="space-y-2 rounded-lg border border-zinc-700 px-4 py-2 text-sm">
                       <cite className="block break-words font-medium not-italic text-indigo-200">{result.source.name}</cite>
                       {result.source.location && <p className="text-xs text-zinc-400">
                         {result.source.location.section ? `Section: ${result.source.location.section} · ` : ""}Line {result.source.location.line}
@@ -206,11 +210,11 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                 </div>
               </div>
             </article>)}
-            {busy && <p role="status" aria-live="polite" className="text-sm text-indigo-200">Receiving response…</p>}
+            {busy && <p role="status" aria-live="polite" className="ng-accent-text flex items-center gap-2 text-sm"><LoaderCircle size={16} aria-hidden="true" className="ng-spinner" /> Receiving response…</p>}
           </div>
         </div>
       </div>
-      <div className="shrink-0 border-t border-white/[0.06] px-4 pb-3 pt-3 sm:px-7 sm:pb-5">
+      <div className="shrink-0 border-t border-white/[0.06] px-4 pb-4 pt-4 sm:px-8">
         <form onSubmit={send} className="mx-auto max-w-[44.5rem] space-y-2">
           {error && <Notice tone="error">{error}</Notice>}
           {failed && !busy && <div className="flex flex-wrap gap-2">
@@ -223,13 +227,13 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             <span>Revising an earlier prompt — sending saves a new revision and keeps the original.</span>
             <button type="button" className={secondaryButton} onClick={() => setRevising(null)}>Cancel revision</button>
           </div>}
-          <div className="rounded-2xl border border-indigo-300/20 bg-surface shadow-xl shadow-black/20 focus-within:border-indigo-300/50">
-            <textarea ref={textarea} className="block w-full resize-y rounded-t-2xl bg-transparent px-3.5 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
+          <div aria-busy={busy} className="ng-glass ng-composer rounded-2xl">
+            <textarea ref={textarea} className="block w-full resize-y rounded-t-2xl bg-transparent px-4 py-4 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
               value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask Nexus Gateway" aria-label="Ask Nexus Gateway"
               rows={2} maxLength={12000} onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); send(); }
               }} />
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.07] px-4 py-2">
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <select aria-label="Routing intent" value={intent} onChange={(event) => setIntent(event.target.value as Intent | "auto")}
                   className="max-w-[65%] rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
@@ -241,10 +245,10 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                 }} />
               </div>
               {busy ? <button className={secondaryButton} type="button" onClick={onCancel}><CircleStop size={16} /> Stop</button>
-                : <button className={solidButton} disabled={!prompt.trim() || loading} type="submit"><ArrowUp size={16} /> Send</button>}
+                : <button className={`${solidButton} active:scale-[0.98]`} disabled={!prompt.trim() || loading} type="submit" title={!prompt.trim() ? "Type a prompt first" : "Send prompt"}><ArrowUp size={16} /> {loading ? "Loading…" : "Send"}</button>}
             </div>
           </div>
-          <p className="text-center text-[11px] text-zinc-400">{onlineMode === "local" ? "Local workspace" : "Hosted workspace"} · Conversations are saved to your account.</p>
+          <p className="text-center text-xs text-zinc-400">{onlineMode === "local" ? "Local workspace" : "Hosted workspace"} · Conversations are saved to your account.</p>
         </form>
       </div>
     </main>
