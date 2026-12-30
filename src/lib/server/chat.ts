@@ -26,6 +26,7 @@ import {
   ProviderFailure,
   selectCodeProvider,
 } from "./providers";
+import { consentNotice, describePoolStepError } from "./pool-step-errors";
 import { runProviderRecovery } from "./provider-recovery";
 import { checkTokenBudgetBlock, readCalibratedTokenMonitor, recordUsageEvents } from "./token-usage";
 import type { DispatchUsageEvent, MeasuredTokenUsage } from "./token-usage";
@@ -392,10 +393,6 @@ async function runOllamaRecovery(
   };
 }
 
-const consentNotice =
-  "External models are off for your account, so Gemini cannot answer yet. "
-  + "Enable external providers in Privacy (Provider preferences), then send the prompt again.";
-
 type PoolStepOutput = {
   entry: ReturnType<typeof providerPoolEntry>;
   result: TaskResult;
@@ -439,7 +436,22 @@ async function producePoolStep(
       "No eligible provider configured",
     );
   }
-  if (!job.allowRemote || !await permitsRemote(ownerId)) {
+  if (!job.allowRemote) {
+    return blocked(consentNotice, "External provider consent is required");
+  }
+  let consentPermitted: boolean;
+  try {
+    consentPermitted = await permitsRemote(ownerId);
+  } catch (error) {
+    const name = error instanceof Error && error.name ? error.name : "UnknownError";
+    console.error(JSON.stringify({ event: "consent-check-failed", intent: task.intent, error: name }));
+    return blocked(
+      "Nexus could not verify your external provider permission, so Gemini was not called. "
+        + "Open Privacy (Provider preferences), confirm external providers are enabled, then send the prompt again.",
+      `External provider consent check failed (${name})`,
+    );
+  }
+  if (!consentPermitted) {
     return blocked(consentNotice, "External provider consent is required");
   }
 
@@ -492,42 +504,14 @@ async function producePoolStep(
         : `Answer returned by ${generated.entry.provider} via the provider pool (key ${generated.maskedKeyId})`,
     };
   } catch (error) {
-    if (error instanceof PoolQuotaError) return blocked(error.reason, "Per-user provider quota reached");
-    if (error instanceof PoolQueueTimeoutError) {
-      return {
-        entry,
-        result: notice(step, "All configured model providers are busy and the queue wait timed out. Edit the prompt to start a new model request."),
-        status: "failed", detail: "All configured model providers are busy",
-      };
+    const failure = describePoolStepError(error, task.intent);
+    if (failure.detail.startsWith("Unexpected ")) {
+      console.error(JSON.stringify({
+        event: "pool-step-failed", intent: task.intent,
+        error: error instanceof Error ? error.name : "UnknownError",
+      }));
     }
-    if (error instanceof PoolHttpError) {
-      const detail = error.status === 429
-        ? "Configured model providers are rate limited"
-        : `Configured model providers became unavailable (last HTTP ${error.status || "network"})`;
-      return {
-        entry,
-        result: notice(step, detail + ". Edit the prompt to start a new model request."),
-        status: "failed", detail,
-      };
-    }
-    if (error instanceof ProviderFailure) {
-      if (error.category === "consent") return blocked(consentNotice, "External model permission was withdrawn");
-      const details: Record<ProviderFailure["category"], string> = {
-        "timed-out": "Model time limit reached",
-        format: task.intent === "media"
-          ? "Gemini did not return a usable image (the image model may be unavailable or out of quota)"
-          : "Model output could not be validated",
-        consent: "External model permission was withdrawn",
-        unavailable: "Selected model service became unavailable",
-      };
-      const detail = details[error.category];
-      return {
-        entry,
-        result: notice(step, detail + ". Edit the prompt to start a new model request."),
-        status: "failed", detail,
-      };
-    }
-    throw error;
+    return { entry, result: notice(step, failure.summary), status: failure.status, detail: failure.detail };
   }
 }
 
@@ -600,12 +584,16 @@ async function produce(job: Reservation, onDispatch: () => void, usageEvents: Di
             : "No configured coding model is available within your provider preferences and prompt limit.");
         }
       }
-    } catch {
+    } catch (error) {
       // Isolate unexpected step failures: independent steps still complete,
-      // dependents observe the failed trace status and block.
+      // dependents observe the failed trace status and block. Keep the
+      // error class in the trace (never its message) so failures are
+      // diagnosable instead of a bare generic notice.
+      const name = error instanceof Error && error.name ? error.name : "UnknownError";
+      console.error(JSON.stringify({ event: "step-failed", intent: task.intent, error: name }));
       status = "failed";
-      detail = "This step could not be completed";
-      result = notice(step, "This step could not be completed. Edit the prompt to try again.");
+      detail = `This step could not be completed (${name})`;
+      result = notice(step, `This step could not be completed (${name}). Edit the prompt to try again.`);
     }
 
     return {

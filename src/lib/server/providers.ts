@@ -498,7 +498,14 @@ async function readJsonCapped(response: Response, capBytes: number): Promise<unk
     await response.body?.cancel().catch(() => null);
     throw new ProviderFailure("format");
   }
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    // A body-stream failure is a provider availability problem, not an
+    // unknown crash for the generic step handler.
+    throw new ProviderFailure("unavailable");
+  }
   if (text.length > capBytes) throw new ProviderFailure("format");
   try {
     return JSON.parse(text);

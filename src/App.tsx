@@ -75,7 +75,7 @@ function WorkspaceShell({ account, refresh, clear }: {
       })
       .catch(() => { /* label stays Local routing */ });
     return () => { cancelled = true; };
-  }, []);
+  }, [view]);
 
   // Mobile drawer: Escape closes it and focus returns to the toggle, so
   // keyboard users are never stranded in a hidden navigation panel.
