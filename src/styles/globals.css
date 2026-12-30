@@ -20,8 +20,8 @@ button, a, input, select, textarea {
 }
 
 ::selection {
-  background: rgb(var(--ng-accent));
-  color: white;
+  background: rgb(var(--ng-btn-a));
+  color: rgb(var(--ng-on-accent));
 }
 
 .nexus-code .syntax-keyword, .nexus-code .syntax-selector, .nexus-code .syntax-tag { color: #c4b5fd; }
@@ -49,16 +49,22 @@ button, a, input, select, textarea {
 
 /* ---- Iteration 2: accent themes, glassmorphism, motion ---- */
 /* Accent variables (RGB triplets so alpha compositing stays easy).
-   ThemeControls sets data-accent on <html>; default is indigo. */
-:root, :root[data-accent="indigo"] { --ng-accent: 99 102 241; --ng-accent-2: 139 92 246; --ng-accent-soft: 165 180 252; --ng-accent-text: 199 210 254; }
-:root[data-accent="violet"] { --ng-accent: 139 92 246; --ng-accent-2: 217 70 239; --ng-accent-soft: 196 181 253; --ng-accent-text: 221 214 254; }
-:root[data-accent="emerald"] { --ng-accent: 16 185 129; --ng-accent-2: 20 184 166; --ng-accent-soft: 110 231 183; --ng-accent-text: 167 243 208; }
-:root[data-accent="amber"] { --ng-accent: 245 158 11; --ng-accent-2: 249 115 22; --ng-accent-soft: 252 211 77; --ng-accent-text: 253 230 138; }
-:root[data-accent="rose"] { --ng-accent: 244 63 94; --ng-accent-2: 236 72 153; --ng-accent-soft: 253 164 175; --ng-accent-text: 254 205 211; }
-:root[data-accent="cyan"] { --ng-accent: 6 182 212; --ng-accent-2: 59 130 246; --ng-accent-soft: 103 232 249; --ng-accent-text: 165 243 252; }
+   ThemeControls sets data-accent on <html>; default is indigo.
+   --ng-btn-a/--ng-btn-b are the primary-button gradient stops and
+   --ng-on-accent its text colour, chosen per accent so button text
+   clears WCAG AA (>=4.5:1) on BOTH stops (worst-stop ratio):
+   indigo 5.70, violet 5.70, emerald 6.51, amber 5.34, rose 4.60,
+   cyan 5.46. Light accents (emerald/amber/cyan) use dark text;
+   indigo/violet/rose use white on deeper stops. */
+:root, :root[data-accent="indigo"] { --ng-accent: 99 102 241; --ng-accent-2: 139 92 246; --ng-accent-soft: 165 180 252; --ng-accent-text: 199 210 254; --ng-btn-a: 79 70 229; --ng-btn-b: 124 58 237; --ng-on-accent: 255 255 255; }
+:root[data-accent="violet"] { --ng-accent: 139 92 246; --ng-accent-2: 217 70 239; --ng-accent-soft: 196 181 253; --ng-accent-text: 221 214 254; --ng-btn-a: 124 58 237; --ng-btn-b: 162 28 175; --ng-on-accent: 255 255 255; }
+:root[data-accent="emerald"] { --ng-accent: 16 185 129; --ng-accent-2: 20 184 166; --ng-accent-soft: 110 231 183; --ng-accent-text: 167 243 208; --ng-btn-a: 16 185 129; --ng-btn-b: 20 184 166; --ng-on-accent: 4 36 26; }
+:root[data-accent="amber"] { --ng-accent: 245 158 11; --ng-accent-2: 249 115 22; --ng-accent-soft: 252 211 77; --ng-accent-text: 253 230 138; --ng-btn-a: 245 158 11; --ng-btn-b: 249 115 22; --ng-on-accent: 69 26 3; }
+:root[data-accent="rose"] { --ng-accent: 244 63 94; --ng-accent-2: 236 72 153; --ng-accent-soft: 253 164 175; --ng-accent-text: 254 205 211; --ng-btn-a: 225 29 72; --ng-btn-b: 219 39 119; --ng-on-accent: 255 255 255; }
+:root[data-accent="cyan"] { --ng-accent: 6 182 212; --ng-accent-2: 59 130 246; --ng-accent-soft: 103 232 249; --ng-accent-text: 165 243 252; --ng-btn-a: 6 182 212; --ng-btn-b: 14 165 233; --ng-on-accent: 6 42 51; }
 
 .ng-accent-text { color: rgb(var(--ng-accent-soft)); }
-.ng-accent-bg { background: linear-gradient(135deg, rgb(var(--ng-accent)), rgb(var(--ng-accent-2))); }
+.ng-accent-bg { background: linear-gradient(135deg, rgb(var(--ng-btn-a)), rgb(var(--ng-btn-b))); color: rgb(var(--ng-on-accent)); }
 
 /* Stronger layered glass: translucent gradient, inner top highlight,
    accent-tinted border and soft coloured shadow. Text stays zinc-100/200
@@ -83,7 +89,8 @@ button, a, input, select, textarea {
 .ng-btn-primary {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(135deg, rgb(var(--ng-accent)), rgb(var(--ng-accent-2)));
+  background: linear-gradient(135deg, rgb(var(--ng-btn-a)), rgb(var(--ng-btn-b)));
+  color: rgb(var(--ng-on-accent));
   box-shadow: 0 8px 24px -8px rgb(var(--ng-accent) / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
   transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
 }
@@ -95,7 +102,7 @@ button, a, input, select, textarea {
   transition: transform 550ms ease;
   pointer-events: none;
 }
-.ng-btn-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.08); box-shadow: 0 12px 30px -8px rgb(var(--ng-accent) / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.3); }
+.ng-btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 30px -8px rgb(var(--ng-accent) / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.3); }
 .ng-btn-primary:hover:not(:disabled)::after { transform: translateX(120%); }
 .ng-btn-primary:active:not(:disabled) { transform: translateY(0) scale(0.97); }
 

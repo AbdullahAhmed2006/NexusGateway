@@ -15,7 +15,7 @@ export const inputClass =
   "outline-none transition duration-150 hover:border-zinc-700";
 
 export const fieldClass = "ng-field mt-2 w-full rounded-lg border border-zinc-700/80 bg-zinc-950/65 px-4 py-2 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-400";
-export const solidButton = "ng-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45";
+export const solidButton = "ng-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45";
 export const secondaryButton = "ng-btn-ghost ng-glass-soft inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm text-zinc-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45";
 
 /** Layered-glass surface for floating layers only (composer, modals, trace, inspector). */

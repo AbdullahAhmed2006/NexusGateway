@@ -111,7 +111,7 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
           </div>
           <div className="flex items-center gap-2 border-t border-white/[0.07] px-4 py-4">
             <button aria-label="Manage your account" onClick={() => onNavigate("account")} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/[0.05]">
-              <span className="ng-accent-bg flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold text-white">
+              <span className="ng-accent-bg flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold">
                 {account.profile.has_avatar ? <img src={`/api/user/avatar?v=${encodeURIComponent(account.profile.updated_at)}`} alt="" className="size-full object-cover" /> : account.profile.name[0]?.toUpperCase()}
               </span>
               <span className="min-w-0">

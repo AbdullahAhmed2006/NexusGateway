@@ -150,7 +150,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           {loading && <SkeletonRows label="Loading conversation" />}
           {!visible.length && !busy && !loading && (
             <section className="ng-enter my-auto py-8 text-center sm:py-16">
-              <div className="ng-accent-bg ng-float mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl text-white shadow-lg"><Sparkles size={26} /></div>
+              <div className="ng-accent-bg ng-float mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl shadow-lg"><Sparkles size={26} /></div>
               <h2 className="text-2xl font-semibold tracking-tight">Start a conversation</h2>
               <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-zinc-400">Try a code example or search your uploaded documents. Open the routing trace to see which steps ran.</p>
               <div className="ng-stagger mx-auto mt-8 grid max-w-lg gap-3 text-left">
@@ -164,7 +164,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           <div className="min-w-0 space-y-6" aria-label="Conversation">
             {visible.map((turn) => <article key={turn.request_id} className="min-w-0 space-y-4">
               <div className="ml-auto w-fit max-w-[90%]">
-                <div className="ng-accent-bg ng-enter whitespace-pre-wrap break-words rounded-2xl rounded-tr-md px-4 py-3 text-sm leading-6 text-white shadow-lg">{turn.prompt}</div>
+                <div className="ng-accent-bg ng-enter whitespace-pre-wrap break-words rounded-2xl rounded-tr-md px-4 py-3 text-sm font-medium leading-6 shadow-lg">{turn.prompt}</div>
                 {revisionLabel(visible, turn) && <p className="mt-1 text-right text-xs text-zinc-400">{revisionLabel(visible, turn)}</p>}
               </div>
               <div className="ng-glass ng-enter rounded-2xl p-4 sm:p-6">

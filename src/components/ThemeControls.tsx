@@ -26,17 +26,21 @@ export function ThemeControls({ compact = false }: { compact?: boolean }) {
   }
 
   const swatches = (
-    <div role="radiogroup" aria-label="Accent colour" className={`flex flex-wrap items-center ${compact ? "gap-1.5" : "gap-2"}`}>
+    <div role="radiogroup" aria-label="Accent colour" className="flex flex-wrap items-center">
       {ACCENTS.map((accent) => {
         const active = prefs.accent === accent.id;
         return (
+          /* 44px hit area (WCAG touch target); visual swatch stays small. */
           <button key={accent.id} type="button" role="radio" aria-checked={active}
             aria-label={`${accent.label} accent`}
             title={`${accent.label} accent`}
             onClick={() => update({ ...prefs, accent: accent.id as AccentId })}
-            className={`grid ${compact ? "size-6" : "size-8"} shrink-0 place-items-center rounded-full transition duration-200 hover:scale-110 active:scale-95 ${active ? "ring-2 ring-white/80 ring-offset-2 ring-offset-[#13141b]" : "ring-1 ring-white/20"}`}
-            style={{ background: `linear-gradient(135deg, ${accent.swatch}, ${accent.swatch}99)`, boxShadow: active ? `0 4px 16px ${accent.swatch}66` : undefined }}>
-            {active && <Check size={14} aria-hidden="true" className="text-white drop-shadow" />}
+            className="group grid size-11 shrink-0 place-items-center rounded-full">
+            <span aria-hidden="true"
+              className={`grid ${compact ? "size-6" : "size-8"} place-items-center rounded-full transition duration-200 group-hover:scale-110 group-active:scale-95 ${active ? "ring-2 ring-white/80 ring-offset-2 ring-offset-[#13141b]" : "ring-1 ring-white/20"}`}
+              style={{ background: `linear-gradient(135deg, ${accent.swatch}, ${accent.swatch}99)`, boxShadow: active ? `0 4px 16px ${accent.swatch}66` : undefined }}>
+              {active && <Check size={14} aria-hidden="true" className="text-white drop-shadow" />}
+            </span>
           </button>
         );
       })}
@@ -65,11 +69,15 @@ export function ThemeControls({ compact = false }: { compact?: boolean }) {
           </p>
           <p className="mt-0.5 text-xs text-zinc-400">{hint}</p>
         </div>
+        {/* 44px-tall hit area; visual track stays 28px. */}
         <button type="button" role="switch" aria-checked={checked} aria-label={label}
           onClick={() => onChange(!checked)}
-          className={`relative h-7 w-12 shrink-0 rounded-full transition duration-300 active:scale-95 ${checked ? "ng-accent-bg" : "bg-zinc-700"}`}>
+          className="group grid h-11 w-14 shrink-0 place-items-center rounded-full">
           <span aria-hidden="true"
-            className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all duration-300 ${checked ? "left-6" : "left-1"}`} />
+            className={`relative h-7 w-12 rounded-full transition duration-300 group-active:scale-95 ${checked ? "ng-accent-bg" : "bg-zinc-700"}`}>
+            <span aria-hidden="true"
+              className={`absolute top-1 size-5 rounded-full bg-white shadow transition-all duration-300 ${checked ? "left-6" : "left-1"}`} />
+          </span>
         </button>
       </div>
     );
