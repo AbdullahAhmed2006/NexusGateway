@@ -50,8 +50,32 @@ function WorkspaceShell({ account, refresh, clear }: {
   const [galleryFilter, setGalleryFilter] = useState<KindFilter>("all");
   const workspace = useWorkspace(refresh);
   const navToggleRef = useRef<HTMLButtonElement>(null);
+  // Honest routing label: Gemini is primary when its keys are configured
+  // and the user allowed external providers; otherwise local routing.
+  const [routingLabel, setRoutingLabel] = useState("Local routing");
 
   useEffect(() => { initTheme(); }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<{
+      preference: { allow_remote: boolean };
+      pool: { configured: boolean; providers: { id: string; keys: unknown[] }[] };
+    }>("/api/routing-preferences")
+      .then((settings) => {
+        if (cancelled) return;
+        const geminiKeys = settings.pool.providers.find((provider) => provider.id === "gemini")?.keys.length ?? 0;
+        setRoutingLabel(
+          settings.preference.allow_remote && geminiKeys > 0
+            ? "Gemini routing"
+            : settings.preference.allow_remote && settings.pool.configured
+              ? "Provider routing"
+              : "Local routing",
+        );
+      })
+      .catch(() => { /* label stays Local routing */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // Mobile drawer: Escape closes it and focus returns to the toggle, so
   // keyboard users are never stranded in a hidden navigation panel.
@@ -114,7 +138,7 @@ function WorkspaceShell({ account, refresh, clear }: {
           <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold tracking-tight">{title}</h1>
           <div className="ng-accent-text flex shrink-0 items-center gap-2 text-xs" role="status" aria-live="polite">
             <Radio size={15} aria-hidden="true" />
-            <span>{workspace.busy ? "Streaming" : "Local routing"}</span>
+            <span>{workspace.busy ? "Streaming" : routingLabel}</span>
           </div>
         </header>
         {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}

@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 // scope; a shared store (e.g. Redis) is the multi-instance follow-up.
 
 export type PoolProviderId = "gemini" | "groq" | "openrouter";
-export type PoolCapability = "code" | "chat" | "document";
+export type PoolCapability = "code" | "chat" | "document" | "image" | "search";
 export type PoolCostTier = "free-tier" | "paid";
 
 export type ProviderRegistryEntry = {
@@ -40,7 +40,9 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     envVar: "NEXUS_GEMINI_KEYS",
     model: "gemini-2.5-flash",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    capabilities: ["code", "chat", "document"],
+    // Gemini is the primary provider: chat, coding, image generation
+    // and grounded search all start here; Groq/OpenRouter are fallback.
+    capabilities: ["code", "chat", "document", "image", "search"],
     costTier: "free-tier",
     contextLimit: 1_000_000,
     defaultRpm: 15,
@@ -444,12 +446,19 @@ export class ProviderPool {
       && key.dayCount < key.rpdLimit;
   }
 
-  /** Least-loaded score: in-flight dominates, then minute/day usage. */
+  /**
+   * Provider order dominates: Gemini (order 0) is always picked while
+   * any of its keys is eligible, and Groq/OpenRouter only serve as
+   * fallback when Gemini keys are cooling down, rate-limited, at a
+   * window limit, saturated, or have just failed (execute() excludes
+   * tried keys / avoids failed providers). Within one provider the
+   * least-loaded key wins.
+   */
   private score(key: KeyState): number {
-    return (key.inFlight / key.maxInFlight) * 4
+    return key.providerOrder * 100
+      + (key.inFlight / key.maxInFlight) * 4
       + (key.minute.length / key.rpmLimit) * 2
       + key.dayCount / key.rpdLimit
-      + key.providerOrder * 0.01
       + key.index * 0.001;
   }
 

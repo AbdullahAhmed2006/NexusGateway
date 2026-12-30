@@ -29,13 +29,19 @@ test("manual intent overrides classification", () => {
   assert.deepEqual(steps, [{ task: { id: "task-1", intent: "search", dependsOn: [] }, input: "anything at all" }]);
 });
 
-test("unclassifiable prompt yields no steps (clarification path)", () => {
-  assert.deepEqual(planPrompt("hello there friend", null).steps, []);
+test("general chat prompt routes to the chat intent, never an empty plan", () => {
+  assert.deepEqual(intentsOf("hello there friend"), ["chat"]);
+  assert.deepEqual(
+    intentsOf("tell me is the system is live and working and on backend which model you are using for this chat"),
+    ["chat"],
+  );
+  assert.deepEqual(intentsOf("Generate an image of a mountain"), ["media"]);
+  assert.deepEqual(intentsOf("Write a Python script and then explain it simply"), ["code", "chat"]);
 });
 
 test("isIntent accepts only known intents", () => {
-  for (const intent of ["code", "document", "search", "media"]) assert.equal(isIntent(intent), true);
-  for (const intent of ["chat", "", null, 42]) assert.equal(isIntent(intent), false);
+  for (const intent of ["chat", "code", "document", "search", "media"]) assert.equal(isIntent(intent), true);
+  for (const intent of ["", null, 42]) assert.equal(isIntent(intent), false);
 });
 
 const task = (id, intent = "code", dependsOn = []) => ({ id, intent, dependsOn });
@@ -49,7 +55,8 @@ test("validatePlan rejects oversized, duplicate, and forward-referencing plans",
   assert.equal(validatePlan(Array.from({ length: 9 }, (_, i) => task(`task-${i + 1}`))), false);
   assert.equal(validatePlan([task("task-1"), task("task-1")]), false);
   assert.equal(validatePlan([task("task-1", "code", ["task-2"]), task("task-2")]), false);
-  assert.equal(validatePlan([task("task-1", "chat")]), false);
+  assert.equal(validatePlan([task("task-1", "chat")]), true);
+  assert.equal(validatePlan([task("task-1", "unknown")]), false);
   assert.equal(validatePlan([task("bad id")]), false);
 });
 

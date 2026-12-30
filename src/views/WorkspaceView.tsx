@@ -32,9 +32,10 @@ type Props = {
 };
 
 const suggestions = [
+  "Tell me what Nexus Gateway can do",
   "Write a Python example and then search the web",
   'Find "deadline" in my document',
-  "Create a poster for the demo",
+  "Generate an image of a mountain at sunrise",
 ];
 
 function showAnswer(answer: string) {
@@ -152,7 +153,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             <section className="ng-enter my-auto py-8 text-center sm:py-16">
               <div className="ng-accent-bg ng-float mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl shadow-lg"><Sparkles size={26} /></div>
               <h2 className="text-2xl font-semibold tracking-tight">Start a conversation</h2>
-              <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-zinc-400">Try a code example or search your uploaded documents. Open the routing trace to see which steps ran.</p>
+              <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-zinc-400">Ask anything, try a code example, generate an image, or search your uploaded documents. Open the routing trace to see which model answered.</p>
               <div className="ng-stagger mx-auto mt-8 grid max-w-lg gap-3 text-left">
                 {suggestions.map((suggestion) => <button key={suggestion} onClick={() => { haptic(10); setPrompt(suggestion); textarea.current?.focus(); }}
                   className="ng-glass-soft ng-card-hover flex items-center gap-3 rounded-xl px-4 py-4 text-left text-sm text-zinc-200">
@@ -177,6 +178,16 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                   <section key={result.taskId} className="space-y-2">
                     {turn.trace.steps.length > 1 && <h3 className="text-xs font-semibold capitalize text-indigo-200">{result.intent}</h3>}
                     <p className="whitespace-pre-wrap break-words text-sm leading-6 text-zinc-200">{result.summary}</p>
+                    {result.kind === "image" && (
+                      <figure className="space-y-2">
+                        {/* Generated image artifact returned inline by Gemini. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={result.image.dataUrl} alt={result.summary} className="max-h-[32rem] w-auto max-w-full rounded-xl border border-white/[0.08]" />
+                        <a href={result.image.dataUrl} download={result.image.name} className={secondaryButton}>
+                          <Download size={14} /> Download image
+                        </a>
+                      </figure>
+                    )}
                     {result.kind === "code" && <CodeBlock code={result.code} language={result.language} />}
                     {result.kind === "evidence" && <blockquote className="space-y-2 rounded-lg border border-zinc-700 px-4 py-2 text-sm">
                       <cite className="block break-words font-medium not-italic text-indigo-200">{result.source.name}</cite>
@@ -237,7 +248,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <select aria-label="Routing intent" value={intent} onChange={(event) => setIntent(event.target.value as Intent | "auto")}
                   className="max-w-[65%] rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-2 text-xs text-zinc-200">
-                  <option value="auto">Auto-route</option><option value="code">Code</option><option value="document">Document</option><option value="search">Web research</option><option value="media">Media</option>
+                  <option value="auto">Auto-route</option><option value="chat">Chat</option><option value="code">Code</option><option value="document">Document</option><option value="search">Web research</option><option value="media">Media</option>
                 </select>
                 <VoiceCapture disabled={busy || loading} onTranscript={(text) => {
                   setPrompt((current) => appendTranscript(current, text).slice(0, 12000));

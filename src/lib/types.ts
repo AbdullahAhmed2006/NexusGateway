@@ -58,7 +58,7 @@ export type Thread = {
   updated_at: string;
 };
 
-export type Intent = "code" | "document" | "search" | "media";
+export type Intent = "chat" | "code" | "document" | "search" | "media";
 export type RouteTask = { id: string; intent: Intent; dependsOn: string[] };
 export type TraceStep = RouteTask & {
   profile: string;
@@ -99,6 +99,7 @@ export type TaskResult = { taskId: string; intent: Intent; summary: string } & (
   { kind: "code"; language: string; code: string }
   | { kind: "evidence"; source: { id: string; name: string; excerpt: string; location?: CitationLocation; chunkId?: string; score?: number }; sources?: GroundedExcerpt[] }
   | { kind: "artifact"; file: { name: string; text: string } }
+  | { kind: "image"; image: { name: string; mimeType: string; dataUrl: string } }
   | { kind: "notice" }
 );
 
