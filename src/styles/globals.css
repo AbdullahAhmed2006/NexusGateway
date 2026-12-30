@@ -104,6 +104,8 @@ button, a, input, select, textarea {
 .ng-field:focus { border-color: #525252 !important; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.12); }
 .ng-composer { transition: border-color 250ms ease, box-shadow 250ms ease; }
 .ng-composer:focus-within { border-color: #525252; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.1); }
+/* Pill container shows focus; textarea itself must not draw an inner box. */
+.ng-composer textarea:focus, .ng-composer textarea:focus-visible { outline: none; box-shadow: none; }
 
 /* Ambient orbs: slow drift, accent coloured, hidden when glow is off. */
 .ng-orb { position: absolute; border-radius: 9999px; pointer-events: none; filter: blur(70px); will-change: transform, opacity; }

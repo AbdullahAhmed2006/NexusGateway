@@ -6,7 +6,6 @@ import { ArrowRight, Brain, Eye, EyeOff, FileSearch, GitBranch, ImagePlus, Loade
 import { GitHubIcon, GoogleIcon } from "../components/BrandIcons";
 import { Logo } from "../components/Logo";
 import { Notice } from "../components/Notice";
-import { ThemeControls } from "../components/ThemeControls";
 import { api, errorMessage, json } from "../lib/client";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
 
@@ -102,7 +101,6 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
       <header className="relative z-10 mx-auto flex min-h-16 max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
         <div className="flex items-center gap-3 text-[17px] font-medium text-white"><Logo size={32} /> Nexus Gateway</div>
         <div className="flex flex-wrap items-center gap-4">
-          <ThemeControls compact />
           <button className={secondaryButton} onClick={onHelp}>Help &amp; examples</button>
         </div>
       </header>
