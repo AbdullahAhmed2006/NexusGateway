@@ -53,3 +53,19 @@ test("VR-01 PDF extraction is linear on adversarial unmatched delimiters", () =>
   const mixed = "%PDF-1.4\n(Hello Nexus) Tj\n" + "(".repeat(100_000);
   assert.match(extractPdfText(new TextEncoder().encode(mixed)), /Hello Nexus/);
 });
+
+test("VR-01 extracts FlateDecode compressed PDF text incl hex strings", async () => {
+  const { deflateSync } = await import("node:zlib");
+  const content = "BT (Long Short Term Memory LSTM) Tj <475255204d6f64656c> Tj [(Gate) 10 (d Recurrent)] TJ ET";
+  const compressed = deflateSync(Buffer.from(content, "latin1"));
+  const head = Buffer.from(`%PDF-1.5\n1 0 obj << /Length ${compressed.length} /Filter /FlateDecode >> stream\n`, "latin1");
+  const tail = Buffer.from("\nendstream endobj\n%%EOF", "latin1");
+  const pdf = Buffer.concat([head, compressed, tail]);
+  const text = extractPdfText(new Uint8Array(pdf));
+  assert.match(text, /Long Short Term Memory LSTM/);
+  assert.match(text, /GRU Model/);
+  assert.match(text, /Gate/);
+  const result = await ingestDocumentFile(new File([pdf], "Lecture LSTM GRU.pdf"));
+  assert.equal(result.ok, true);
+  assert.equal(result.kind, "pdf");
+});
