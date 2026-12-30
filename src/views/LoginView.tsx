@@ -24,9 +24,12 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
   const [code, setCode] = useState("");
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const local = mode === "local";
+  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const showEmailHint = emailTouched && email.length > 0;
 
   function switchAction(next: Mode) {
     setAction(next);
@@ -114,7 +117,8 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
               <input className={fieldClass} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
             </label>}
             <label className="block text-sm text-zinc-300">Email address
-              <input className={fieldClass} type="email" autoComplete="email" aria-invalid={error ? true : undefined} aria-describedby={error ? "login-error" : undefined} value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} placeholder={local ? "student@example.test" : "you@example.com"} />
+              <input className={`${fieldClass} ${showEmailHint ? (emailValid ? "!border-emerald-400/60" : "!border-amber-400/60") : ""}`} type="email" autoComplete="email" aria-invalid={error || (showEmailHint && !emailValid) ? true : undefined} aria-describedby={error ? "login-error" : undefined} value={email} onChange={(event) => setEmail(event.target.value)} onBlur={() => setEmailTouched(true)} required maxLength={254} placeholder={local ? "student@example.test" : "you@example.com"} />
+              {showEmailHint && <span id="email-hint" role="status" className={`mt-2 block text-xs ${emailValid ? "text-emerald-300" : "text-amber-200"}`}>{emailValid ? "Email format looks good." : "Enter a complete email, like you@example.com."}</span>}
             </label>
             {action === "verify" && <label className="block text-sm text-zinc-300">6-digit code
               <input className={`${fieldClass} tracking-[0.35em]`} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} placeholder="123456" />
@@ -127,9 +131,9 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
                   {visible ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </span>
-              {action === "signup" && <span className="mt-1.5 block text-xs text-zinc-400">At least 12 characters</span>}
+              {action === "signup" && <span role="status" className={`mt-2 block text-xs ${password.length >= 12 ? "text-emerald-300" : "text-zinc-400"}`}>{password.length >= 12 ? "Password length is good." : `At least 12 characters (${password.length}/12)`}</span>}
             </label>}
-            <button type="submit" className={`${solidButton} w-full justify-center`} disabled={pending}>
+            <button type="submit" className={`${solidButton} w-full justify-center`} disabled={pending || (emailTouched && !emailValid)} aria-busy={pending}>
               {pending ? "Please wait…" : action === "signin" ? "Sign in" : action === "signup" ? "Create account" : action === "verify" ? "Verify email" : "Send reset link"}
               {!pending && <ArrowRight size={16} />}
             </button>

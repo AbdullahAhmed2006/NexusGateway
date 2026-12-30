@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { FileText, UploadCloud } from "lucide-react";
+import { HoldButton } from "../components/HoldButton";
 import { Notice } from "../components/Notice";
 import { api, dateLabel, errorMessage, json } from "../lib/client";
 import type { DocumentRecord, View } from "../lib/types";
@@ -107,7 +108,7 @@ export function KnowledgeBaseView({ onNavigate }: { onNavigate: (view: View) => 
                   {document.state === "active" && !document.indexed && <button className={secondaryButton} disabled={busy} onClick={() => void changeDocument(document.id, "index")}>Index</button>}
                   {document.state === "deleting" && <button className={secondaryButton} disabled={busy} onClick={() => void changeDocument(document.id, "delete")}>Retry cleanup</button>}
                   {document.state === "active" && (confirmDelete === document.id ? <>
-                    <button className={solidButton} disabled={busy} onClick={() => void changeDocument(document.id, "delete")}>Confirm removal</button>
+                    <HoldButton label="Hold to remove" disabled={busy} onConfirm={() => void changeDocument(document.id, "delete")} />
                     <button className={secondaryButton} onClick={() => setConfirmDelete(null)}>Cancel</button>
                   </> : <button className={secondaryButton} disabled={busy} onClick={() => setConfirmDelete(document.id)}>Remove</button>)}
                 </div>

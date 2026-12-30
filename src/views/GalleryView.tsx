@@ -80,12 +80,12 @@ export function GalleryView({
                   onClick={() => onFilterChange(f.key)}
                   className={`flex h-8 items-center gap-2 rounded-full px-4 text-sm font-medium transition duration-150 ${
                     filter === f.key
-                      ? "bg-zinc-100 text-black"
+                      ? "-translate-y-0.5 bg-zinc-100 text-black shadow-lg shadow-black/30"
                       : "border border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                   }`}
                 >
                   {f.label}
-                  <span className={`font-mono text-xs ${filter === f.key ? "text-zinc-500" : "text-zinc-600"}`}>
+                  <span className={`rounded-full px-2 py-0.5 font-mono text-xs ${filter === f.key ? "bg-black/10 text-zinc-700" : "bg-white/[0.06] text-zinc-400"}`}>
                     {count}
                   </span>
                 </button>
@@ -113,7 +113,7 @@ export function GalleryView({
               {visible.map((a) => (
                 <div
                   key={a.id}
-                  className="group overflow-hidden rounded-xl border border-zinc-800/50 bg-surface transition duration-150 hover:-translate-y-0.5 hover:border-zinc-700"
+                  className={`group overflow-hidden rounded-xl border bg-surface transition duration-150 hover:-translate-y-0.5 hover:border-zinc-700 ${preview?.id === a.id ? "-translate-y-1 border-indigo-300/50 shadow-xl shadow-black/30 ring-1 ring-indigo-300/40" : "border-zinc-800/50"}`}
                 >
                   <button
                     onClick={() => setPreview(a)}

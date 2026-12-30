@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { SkeletonRows } from "../components/Skeleton";
 import { Notice } from "../components/Notice";
 import { api, errorMessage } from "../lib/client";
 import {
@@ -62,7 +63,7 @@ export function ModelsView() {
         </div>
         {error && <Notice tone="error">{error}</Notice>}
 
-        {registry === null && !error && <p role="status" className="text-sm text-zinc-400">Loading routing profiles…</p>}
+        {registry === null && !error && <SkeletonRows label="Loading routing profiles" rows={2} />}
 
         {registry !== null && (
           <>

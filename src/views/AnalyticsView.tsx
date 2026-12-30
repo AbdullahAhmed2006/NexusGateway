@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Key, Shield } from "lucide-react";
 import { api, errorMessage } from "../lib/client";
+import { SkeletonRows } from "../components/Skeleton";
 import { Notice } from "../components/Notice";
 import type { Plan, Range } from "../lib/types";
 
@@ -106,7 +107,7 @@ export function AnalyticsView(_props: AnalyticsViewProps) {
             {error && <Notice tone="error">{error}</Notice>}
             <div className="rounded-2xl border border-zinc-800/60 bg-surface p-6 shadow-md">
               <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">Measured usage — last 24 hours</span>
-              {!settings && !error && <p className="mt-4 text-sm text-zinc-400">Loading usage…</p>}
+              {!settings && !error && <div className="mt-4"><SkeletonRows label="Loading usage" rows={1} /></div>}
               {settings && (
                 <div className="mt-4 space-y-3 text-sm text-zinc-300">
                   <p>{settings.callsReserved} of {settings.dailyLimit} model calls used or reserved.</p>

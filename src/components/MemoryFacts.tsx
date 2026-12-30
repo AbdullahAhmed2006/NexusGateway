@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Brain, Check, Pencil, X } from "lucide-react";
+import { SkeletonRows } from "./Skeleton";
 import { Notice } from "./Notice";
 import { api, errorMessage, json } from "../lib/client";
 import { fieldClass, secondaryButton, solidButton } from "../lib/ui";
@@ -71,7 +72,7 @@ export function MemoryFacts() {
       </p>
       {error && <Notice tone="error">{error}</Notice>}
       {message && <Notice tone="success">{message}</Notice>}
-      {!data && !error && <p className="text-sm text-zinc-400">Loading memory facts…</p>}
+      {!data && !error && <SkeletonRows label="Loading memory facts" rows={2} />}
       {data && !data.available && (
         <p className="text-sm text-zinc-400">Memory review is not available on this deployment yet.</p>
       )}

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Archive, ArrowUp, CircleStop, Download, Files, GitBranch, MessageSquare, Pencil, Pin, RotateCcw, Sparkles } from "lucide-react";
+import { SkeletonRows } from "../components/Skeleton";
+import { HoldButton } from "../components/HoldButton";
 import { CodeBlock } from "../components/CodeBlock";
 import { Notice } from "../components/Notice";
 import { VoiceCapture } from "../components/VoiceCapture";
@@ -134,7 +136,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
               <Pin size={14} /> {thread.pinned ? "Unpin" : "Pin"}
             </button>
             {confirmArchive ? <>
-              <button className={solidButton} onClick={() => void onThreadUpdate({ archived: true }).catch(() => null)}>Confirm archive</button>
+              <HoldButton label="Hold to archive" disabled={busy} onConfirm={() => void onThreadUpdate({ archived: true }).catch(() => null)} />
               <button className={secondaryButton} onClick={() => setConfirmArchive(false)}>Cancel</button>
             </> : <button className={secondaryButton} disabled={busy || loading} onClick={() => setConfirmArchive(true)}><Archive size={14} /> Archive</button>}
           </>)}
@@ -143,7 +145,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
       {inspector && <WorkspaceInspector turns={turns} latest={visible.at(-1)} busy={busy} onClose={() => setInspector(false)} />}
       <div className="min-h-0 flex-1 overflow-y-auto" ref={scroll}>
         <div className="mx-auto flex min-h-full max-w-3xl flex-col px-4 py-6 sm:px-8 sm:py-8">
-          {loading && <p role="status" aria-live="polite" className="text-sm text-zinc-400">Loading conversation…</p>}
+          {loading && <SkeletonRows label="Loading conversation" />}
           {!visible.length && !busy && !loading && (
             <section className="my-auto py-8 text-center sm:py-16">
               <div className="mx-auto mb-4 flex size-12 items-center justify-center rounded-2xl border border-indigo-300/20 bg-indigo-500/15 text-indigo-200"><Sparkles size={23} /></div>
@@ -223,7 +225,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             <span>Revising an earlier prompt — sending saves a new revision and keeps the original.</span>
             <button type="button" className={secondaryButton} onClick={() => setRevising(null)}>Cancel revision</button>
           </div>}
-          <div className="rounded-2xl border border-indigo-300/20 bg-white/[0.04] shadow-xl shadow-black/25 backdrop-blur-xl focus-within:border-indigo-300/50">
+          <div aria-busy={busy} className="rounded-2xl border border-indigo-300/20 bg-white/[0.04] shadow-xl shadow-black/25 backdrop-blur-xl focus-within:border-indigo-300/50">
             <textarea ref={textarea} className="block w-full resize-y rounded-t-2xl bg-transparent px-4 py-4 text-sm text-zinc-100 outline-none placeholder:text-zinc-500"
               value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask Nexus Gateway" aria-label="Ask Nexus Gateway"
               rows={2} maxLength={12000} onKeyDown={(event) => {
@@ -241,7 +243,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
                 }} />
               </div>
               {busy ? <button className={secondaryButton} type="button" onClick={onCancel}><CircleStop size={16} /> Stop</button>
-                : <button className={solidButton} disabled={!prompt.trim() || loading} type="submit"><ArrowUp size={16} /> Send</button>}
+                : <button className={`${solidButton} active:scale-[0.98]`} disabled={!prompt.trim() || loading} type="submit" title={!prompt.trim() ? "Type a prompt first" : "Send prompt"}><ArrowUp size={16} /> {loading ? "Loading…" : "Send"}</button>}
             </div>
           </div>
           <p className="text-center text-xs text-zinc-400">{onlineMode === "local" ? "Local workspace" : "Hosted workspace"} · Conversations are saved to your account.</p>
