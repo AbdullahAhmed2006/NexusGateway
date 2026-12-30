@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowRight, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, Radio, ShieldCheck } from "lucide-react";
+import { ArrowRight, Brain, Eye, EyeOff, FileSearch, GitBranch, ImagePlus, LoaderCircle, LockKeyhole, Mail, Radio, Search, ShieldCheck, Sparkles } from "lucide-react";
 import { GitHubIcon, GoogleIcon } from "../components/BrandIcons";
 import { Logo } from "../components/Logo";
 import { Notice } from "../components/Notice";
@@ -84,33 +84,43 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
     }
   }
 
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const els = rootRef.current?.querySelectorAll(".ng-reveal");
+    if (!els?.length) return;
+    const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("ng-in"); io.unobserve(e.target); } }), { threshold: 0.12 });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+  function goAuth(next: Mode) {
+    switchAction(next);
+    document.getElementById("auth")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-canvas text-zinc-100">
-      <div aria-hidden="true" className="ng-orb ng-orb-a -top-40 right-0 h-[28rem] w-[28rem]" />
-      <div aria-hidden="true" className="ng-orb ng-orb-b bottom-0 left-0 h-96 w-96" />
-      <header className="relative z-10 mx-auto flex min-h-16 max-w-7xl flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3 sm:px-9">
-        <div className="flex items-center gap-3 font-semibold"><Logo size={25} /> Nexus Gateway</div>
+    <div ref={rootRef} className="relative min-h-dvh bg-[#050505] text-white antialiased">
+      <header className="relative z-10 mx-auto flex min-h-16 max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
+        <div className="flex items-center gap-3 text-[17px] font-medium text-white"><Logo size={32} /> Nexus Gateway</div>
         <div className="flex flex-wrap items-center gap-4">
           <ThemeControls compact />
           <button className={secondaryButton} onClick={onHelp}>Help &amp; examples</button>
         </div>
       </header>
-      <main className="ng-stagger relative z-10 mx-auto grid max-w-6xl gap-8 px-5 py-8 sm:px-9 sm:py-14 lg:min-h-[calc(100dvh-4rem)] lg:grid-cols-[1.12fr_1fr] lg:items-center lg:gap-16">
-        <section className="ng-glass relative order-2 overflow-hidden rounded-3xl p-6 sm:p-9 lg:order-none lg:p-11">
-          <div aria-hidden="true" className="ng-orb ng-orb-a -right-28 -top-28 h-80 w-80" />
-          <div className="relative">
-            {local && <p className="mb-5 flex items-center gap-2 text-xs font-medium ng-accent-text"><Radio size={15} /> Local classroom demo</p>}
-            <h1 className="max-w-sm text-balance text-[clamp(1.8rem,4vw,3.25rem)] font-semibold leading-[1.09] tracking-tight">A workspace for your prompts, files, and history</h1>
-            <ul className="mt-7 space-y-4 text-sm text-zinc-300 lg:mt-9">
-              <li className="flex items-start gap-3"><ShieldCheck size={18} className="shrink-0 ng-accent-text" /> Verify your email and protect access with an authenticator.</li>
-              <li className="flex items-start gap-3"><LockKeyhole size={18} className="shrink-0 ng-accent-text" /> Resume your conversations after you sign in again.</li>
-              <li className="flex items-start gap-3"><Radio size={18} className="shrink-0 ng-accent-text" /> Follow each response stream and inspect the selected route.</li>
-            </ul>
+      <main className="relative z-10 mx-auto max-w-[1200px] px-5 sm:px-8">
+        <section className="grid items-center gap-12 pb-16 pt-10 sm:pt-16 lg:grid-cols-[1.15fr_1fr] lg:gap-16 lg:pb-24 lg:pt-24">
+          <div className="ng-enter">
+            {local && <p className="mb-6 flex items-center gap-2 text-sm text-[#a3a3a3]"><Radio size={15} /> Local classroom demo</p>}
+            <h1 className="text-balance text-[44px] font-normal leading-[1.05] tracking-tight text-white sm:text-[64px] lg:text-[72px]">One gateway for every AI task</h1>
+            <p className="mt-6 max-w-xl text-[17px] leading-[1.6] text-[#a3a3a3]">Nexus Gateway routes your prompt to the right model for chat, code, documents, search and images — and shows you exactly which model answered, every time.</p>
+            <div className="mt-9 flex flex-wrap gap-3">
+              <button className={`${solidButton} px-7`} onClick={() => goAuth("signin")}>Sign in <ArrowRight size={16} /></button>
+              <button className={`${secondaryButton} px-7`} onClick={() => goAuth("signup")}>Create account</button>
+            </div>
+            <p className="mt-6 flex items-center gap-2 text-sm text-[#a3a3a3]"><LockKeyhole size={15} /> Email verification, Google and GitHub sign-in, authenticator protection.</p>
           </div>
-        </section>
-        <section className="ng-glass order-1 rounded-3xl p-6 sm:p-8 lg:order-none">
-          <h2 className="text-2xl font-semibold tracking-tight">{action === "signin" ? "Sign in" : action === "signup" ? "Create your account" : action === "verify" ? "Enter verification code" : "Reset your password"}</h2>
-          <p className="mt-1 text-sm text-zinc-400">
+          <section id="auth" className="rounded-3xl border border-[#262626] bg-[#141414] p-6 sm:p-8">
+          <h2 className="text-[28px] font-normal tracking-tight text-white">{action === "signin" ? "Sign in" : action === "signup" ? "Create your account" : action === "verify" ? "Enter verification code" : "Reset your password"}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">
             {action === "signin" ? "Continue to your workspace." : action === "signup" ? "Verify your email before signing in." : action === "verify" ? "Enter the 6-digit code sent to your email. The verification link in the same email also works." : "We’ll send a password reset link to your email."}
           </p>
           <div className="mt-5 space-y-3">
@@ -147,7 +157,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
           <div className="mt-4 flex flex-wrap justify-between gap-3 text-xs">
             <button disabled={pending} className="ng-accent-text hover:underline" onClick={() => switchAction(action === "signin" ? "signup" : "signin")}>{action === "signin" ? "Create an account" : "Back to sign in"}</button>
             {action === "signin" && <button disabled={pending} className="ng-accent-text hover:underline" onClick={() => switchAction("reset")}>Forgot password?</button>}
-            {(action === "signup" || action === "verify") && <button disabled={pending || !email} className="ng-accent-text hover:underline disabled:text-zinc-500" onClick={resend}>Resend code</button>}
+            {(action === "signup" || action === "verify") && <button disabled={pending || !email} className="ng-accent-text hover:underline disabled:text-zinc-400" onClick={resend}>Resend code</button>}
             {action === "signin" && <button disabled={pending} className="ng-accent-text hover:underline" onClick={() => switchAction("verify")}>Enter verification code</button>}
           </div>
           {local ? (
@@ -164,7 +174,76 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
             </div>
           )}
         </section>
+        </section>
+
+        <section aria-label="Nexus Gateway workspace preview" className="ng-reveal relative overflow-hidden rounded-3xl border border-[#262626] bg-[#141414] p-4 sm:p-8">
+          <div aria-hidden="true" className="ng-hero-art absolute inset-0 opacity-70" />
+          <div className="relative mx-auto max-w-3xl rounded-3xl border border-[#262626] bg-[#050505]/90 p-6 sm:p-8">
+            <p className="flex items-center gap-2 text-sm text-[#a3a3a3]"><Sparkles size={15} /> Nexus Gateway</p>
+            <p className="mt-5 text-xl font-normal leading-relaxed text-white">Write a Python calculator, then search the web for today&apos;s exchange rate.</p>
+            <div className="mt-6 space-y-3">
+              <p className="flex items-center justify-between rounded-2xl border border-[#262626] bg-[#141414] px-5 py-4 text-sm text-[#a3a3a3]"><span className="text-white">Code step</span> Gemini · complete</p>
+              <p className="flex items-center justify-between rounded-2xl border border-[#262626] bg-[#141414] px-5 py-4 text-sm text-[#a3a3a3]"><span className="text-white">Web research step</span> Grounded search · sources cited</p>
+              <p className="flex items-center justify-between rounded-2xl border border-[#262626] bg-[#141414] px-5 py-4 text-sm text-[#a3a3a3]"><span className="text-white">Routing trace</span> Provider and model shown honestly</p>
+            </div>
+          </div>
+        </section>
+
+        <section className="py-24 lg:py-36">
+          <h2 className="ng-reveal max-w-2xl text-[36px] font-normal leading-[1.1] tracking-tight text-white sm:text-[48px]">Built to route, remember and show its work</h2>
+          <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <article className="ng-reveal ng-card-hover rounded-3xl border border-[#262626] bg-[#141414] p-8 sm:col-span-2">
+              <GitBranch size={22} className="text-white" aria-hidden="true" />
+              <h3 className="mt-5 text-xl font-normal text-white">Smart routing</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">Every prompt is split into steps and sent to the right model — chat, code, search or media — with a trace you can inspect.</p>
+            </article>
+            <article className="ng-reveal ng-card-hover rounded-3xl border border-[#262626] bg-[#141414] p-8 ">
+              <Sparkles size={22} className="text-white" aria-hidden="true" />
+              <h3 className="mt-5 text-xl font-normal text-white">Chat & code with Gemini</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">Ask anything or write code. Gemini answers first, with honest fallback if a provider is busy.</p>
+            </article>
+            <article className="ng-reveal ng-card-hover rounded-3xl border border-[#262626] bg-[#141414] p-8 ">
+              <FileSearch size={22} className="text-white" aria-hidden="true" />
+              <h3 className="mt-5 text-xl font-normal text-white">Your documents, answered</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">Upload documents and ask questions. Answers cite the exact source lines they came from.</p>
+            </article>
+            <article className="ng-reveal ng-card-hover rounded-3xl border border-[#262626] bg-[#141414] p-8 sm:col-span-2">
+              <Brain size={22} className="text-white" aria-hidden="true" />
+              <h3 className="mt-5 text-xl font-normal text-white">Memory that stays</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">Facts and context are remembered across conversations, and you can correct them anytime.</p>
+            </article>
+            <article className="ng-reveal ng-card-hover rounded-3xl border border-[#262626] bg-[#141414] p-8 ">
+              <ImagePlus size={22} className="text-white" aria-hidden="true" />
+              <h3 className="mt-5 text-xl font-normal text-white">Image generation</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">Describe an image and Nexus generates it inline, ready to download.</p>
+            </article>
+            <article className="ng-reveal ng-card-hover rounded-3xl border border-[#262626] bg-[#141414] p-8 ">
+              <ShieldCheck size={22} className="text-white" aria-hidden="true" />
+              <h3 className="mt-5 text-xl font-normal text-white">Privacy in your control</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">External providers only run when you allow them. Turn them off and routing stays local.</p>
+            </article>
+          </div>
+        </section>
+
+        <section className="pb-24 lg:pb-36">
+          <h2 className="ng-reveal text-[36px] font-normal leading-[1.1] tracking-tight text-white sm:text-[48px]">How it works</h2>
+          <ol className="mt-12 grid gap-4 md:grid-cols-3">
+            {[["Ask once","One prompt can hold many tasks. Nexus splits it into ordered steps."],["Models do the work","Each step runs on the provider that fits it, with fallback if one is busy."],["See the trace","Every answer carries its routing trace — provider, model and timing."]].map(([t,b],i) => (
+              <li key={t} className="ng-reveal rounded-3xl border border-[#262626] bg-[#141414] p-8">
+                <p className="text-sm text-[#a3a3a3]">0{i+1}</p>
+                <h3 className="mt-4 text-xl font-normal text-white">{t}</h3>
+                <p className="mt-2 text-[15px] leading-relaxed text-[#a3a3a3]">{b}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
       </main>
+      <footer className="relative z-10 border-t border-[#262626]">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-[#a3a3a3] sm:px-8">
+          <span className="flex items-center gap-2 text-white"><Logo size={20} /> Nexus Gateway</span>
+          <span>Chat, code, documents, search and images — one workspace.</span>
+        </div>
+      </footer>
     </div>
   );
 }

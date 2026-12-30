@@ -27,7 +27,7 @@ export function HelpView({ onBack }: { onBack?: () => void }) {
           <h1 className="text-2xl font-semibold tracking-tight">Help &amp; examples</h1>
           <label className="mt-4 block text-sm text-zinc-300">Search help
             <span className="relative block">
-              <Search size={17} className="pointer-events-none absolute left-3 top-[1.1rem] text-zinc-500" />
+              <Search size={17} className="pointer-events-none absolute left-3 top-[1.1rem] text-zinc-400" />
               <input className={`${fieldClass} pl-9`} type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try password, consent, audio, or billing" />
             </span>
           </label>

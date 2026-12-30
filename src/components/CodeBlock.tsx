@@ -66,7 +66,7 @@ export function CodeBlock({ code, language }: { code: string; language: string }
       </div>
       {copy === "error" && <p role="status" className="px-3 pt-2 text-xs text-amber-200">Clipboard access is blocked. Select the source or download it.</p>}
       <pre tabIndex={0} aria-label="Source code" className="nexus-code max-h-72 overflow-auto p-3 font-mono text-xs leading-6 text-zinc-200">
-        <code>{lines.map((line, index) => <span className="block" key={index}><span aria-hidden="true" className="mr-3 inline-block w-7 select-none text-right text-zinc-500">{index + 1}</span>{line}</span>)}</code>
+        <code>{lines.map((line, index) => <span className="block" key={index}><span aria-hidden="true" className="mr-3 inline-block w-7 select-none text-right text-zinc-400">{index + 1}</span>{line}</span>)}</code>
       </pre>
     </section>
   );

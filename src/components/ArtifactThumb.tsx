@@ -12,7 +12,7 @@ export function ArtifactThumb({ kind }: { kind: Kind }) {
             "radial-gradient(circle at 28% 30%, rgba(167,139,250,0.28), transparent 55%), radial-gradient(circle at 75% 72%, rgba(99,102,241,0.24), transparent 55%)",
         }}
       >
-        <ImageIcon size={26} strokeWidth={1.5} className="text-zinc-500" />
+        <ImageIcon size={26} strokeWidth={1.5} className="text-zinc-400" />
       </div>
     );
   }

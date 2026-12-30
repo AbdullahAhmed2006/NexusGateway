@@ -85,11 +85,11 @@ export function MemoryFacts() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-zinc-300">{fact.kind}</span>
               <span className="font-medium text-zinc-100">{fact.value}</span>
-              <span className="text-xs text-zinc-500">{fact.status}</span>
-              {fact.supersedesFactId && <span className="text-xs text-zinc-500">corrected value</span>}
+              <span className="text-xs text-zinc-400">{fact.status}</span>
+              {fact.supersedesFactId && <span className="text-xs text-zinc-400">corrected value</span>}
             </div>
             {fact.sourceExcerpt && (
-              <p className="mt-1 text-xs text-zinc-500">Source: {fact.sourceExcerpt}</p>
+              <p className="mt-1 text-xs text-zinc-400">Source: {fact.sourceExcerpt}</p>
             )}
             {editing === fact.factId ? (
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -126,7 +126,7 @@ export function MemoryFacts() {
           <summary className="cursor-pointer text-sm text-zinc-300">
             Corrected and rejected facts ({settled.length})
           </summary>
-          <ul className="mt-2 space-y-1 text-sm text-zinc-500">
+          <ul className="mt-2 space-y-1 text-sm text-zinc-400">
             {settled.map((fact) => (
               <li key={fact.factId}>{fact.kind}: {fact.value} · {fact.status}</li>
             ))}

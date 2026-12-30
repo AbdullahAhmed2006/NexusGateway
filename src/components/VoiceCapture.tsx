@@ -15,6 +15,8 @@ import { secondaryButton } from "../lib/ui";
 type Props = {
   disabled?: boolean;
   onTranscript: (text: string) => void;
+  /** "icon" renders a circular mic-only button for the pill composer. */
+  variant?: "label" | "icon";
 };
 
 /**
@@ -23,7 +25,7 @@ type Props = {
  * it first. Browsers without SpeechRecognition get an honest unavailable
  * state instead of a fake transcript.
  */
-export function VoiceCapture({ disabled, onTranscript }: Props) {
+export function VoiceCapture({ disabled, onTranscript, variant = "label" }: Props) {
   const [supported, setSupported] = useState<boolean | null>(null);
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
@@ -84,7 +86,11 @@ export function VoiceCapture({ disabled, onTranscript }: Props) {
     }
   }
 
+  const iconButton = "grid size-9 shrink-0 sm:size-11 place-items-center rounded-full text-zinc-200 transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45";
   if (supported === false) {
+    if (variant === "icon") return (
+      <button type="button" className={iconButton} disabled aria-label="Voice input unavailable in this browser" title={voiceUnsupportedMessage}><Mic size={14} className="sm:size-5" /></button>
+    );
     return (
       <span className="flex items-center gap-2">
         <button
@@ -103,6 +109,16 @@ export function VoiceCapture({ disabled, onTranscript }: Props) {
     );
   }
 
+  if (variant === "icon") return (
+    <span className="flex shrink-0 items-center">
+      {listening ? (
+        <button type="button" className={iconButton} onClick={stop} aria-label="Stop voice capture"><CircleStop size={14} className="animate-pulse text-red-300 sm:size-5" /></button>
+      ) : (
+        <button type="button" className={iconButton} disabled={disabled || supported === null} onClick={start} aria-label="Start voice capture" title={voicePrivacyNote}><Mic size={14} className="sm:size-5" /></button>
+      )}
+      <span role="status" aria-live="polite" className="sr-only">{interim || status}</span>
+    </span>
+  );
   return (
     <span className="flex min-w-0 items-center gap-2">
       {listening ? (

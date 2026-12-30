@@ -52,13 +52,13 @@ export function GalleryView({
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <h2 className="text-2xl font-semibold tracking-[-0.01em]">Artifacts</h2>
-              <p className="mt-1 text-sm text-zinc-500">{artifacts.length} files generated in your sessions</p>
+              <p className="mt-1 text-sm text-zinc-400">{artifacts.length} files generated in your sessions</p>
             </div>
             <label className="relative block w-full sm:w-64">
               <span className="sr-only">Search files</span>
               <Search
                 size={14}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
               />
               <input
                 value={query}
@@ -97,7 +97,7 @@ export function GalleryView({
             <div className="mt-16 flex flex-col items-center text-center">
               <FileText size={28} strokeWidth={1.5} className="text-zinc-600" />
               <p className="mt-4 text-sm font-medium">No files match</p>
-              <p className="mt-1 text-sm text-zinc-500">Try another name or file type.</p>
+              <p className="mt-1 text-sm text-zinc-400">Try another name or file type.</p>
               <button
                 onClick={() => {
                   onQueryChange("");
@@ -131,7 +131,7 @@ export function GalleryView({
                       <span className={KIND_META[a.kind].text}>
                         {KIND_META[a.kind].label} · {a.source}
                       </span>
-                      <span className="font-mono text-zinc-500">{a.size}</span>
+                      <span className="font-mono text-zinc-400">{a.size}</span>
                     </div>
                     <button
                       onClick={() => onDownload(a.id)}
@@ -183,12 +183,12 @@ export function GalleryView({
                 ["Created", preview.created],
               ].map(([k, v]) => (
                 <div key={k}>
-                  <dt className="text-xs text-zinc-500">{k}</dt>
+                  <dt className="text-xs text-zinc-400">{k}</dt>
                   <dd className="mt-0.5 text-zinc-200">{v}</dd>
                 </div>
               ))}
               <div className="col-span-2">
-                <dt className="text-xs text-zinc-500">Session</dt>
+                <dt className="text-xs text-zinc-400">Session</dt>
                 <dd className="mt-0.5 truncate text-zinc-200">{preview.session}</dd>
               </div>
             </dl>

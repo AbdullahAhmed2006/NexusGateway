@@ -54,10 +54,10 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
   return (
     <>
       {open && <button className="absolute inset-0 z-30 bg-black/65 lg:hidden" onClick={onClose} aria-label="Close navigation overlay" />}
-      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`ng-glass absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-y-0 border-l-0 lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
-        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4">
-          <Logo size={25} />
-          <span className="flex-1 text-base font-semibold tracking-tight">Nexus Gateway</span>
+      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`absolute inset-y-0 left-0 z-40 border-r border-[#262626] bg-[#0a0a0a] w-[min(18rem,calc(100vw-2rem))] flex-col border-y-0 border-l-0 lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
+        <div className="flex h-[72px] shrink-0 items-center gap-3 border-b border-[#262626] px-4">
+          <Logo size={28} />
+          <span className="flex-1 text-[17px] font-medium tracking-tight text-white">Nexus Gateway</span>
           <button ref={closeRef} aria-label="Close navigation" onClick={onClose} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 lg:hidden"><X size={19} aria-hidden="true" /></button>
         </div>
         <div className="shrink-0 space-y-4 px-4 pt-4">
@@ -65,8 +65,8 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
           <nav aria-label="Workspace pages" className="space-y-0.5">
             {navigation.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => { haptic(8); onNavigate(id); }}
               aria-current={id === currentView ? "page" : undefined}
-              className={`ng-nav-item flex w-full items-center gap-2 rounded-lg px-4 py-2 text-left text-sm ${
-                id === currentView ? "ng-nav-active font-medium" : "text-zinc-300 hover:bg-white/[0.05]"
+              className={`ng-nav-item flex min-h-11 w-full items-center gap-2 rounded-[14px] px-4 py-2 text-left text-sm ${
+                id === currentView ? "ng-nav-active font-medium" : "text-[#a3a3a3] hover:bg-white/[0.04] hover:text-white"
               }`}><Icon size={16} aria-hidden="true" /> {label}</button>)}
           </nav>
         </div>
