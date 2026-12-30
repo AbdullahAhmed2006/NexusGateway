@@ -434,63 +434,115 @@
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Hello there friend"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Help me with this"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Make it better please"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "What do you think about it?"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Continue from where you stopped"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Yes, do that"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Tell me more"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "I need something for tomorrow"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Can you handle it?"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Surprise me"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Fix this please"
         },
         {
             "category": "ambiguous",
-            "expected": [],
+            "expected": [
+                "chat"
+            ],
             "prompt": "Write something nice"
+        },
+        {
+            "category": "single-chat",
+            "expected": [
+                "chat"
+            ],
+            "prompt": "Tell me is the system live and which model are you using"
+        },
+        {
+            "category": "single-chat",
+            "expected": [
+                "chat"
+            ],
+            "prompt": "Assalam o Alaikum, kya haal hai"
+        },
+        {
+            "category": "single-chat",
+            "expected": [
+                "chat"
+            ],
+            "prompt": "Explain quantum computing in simple words"
+        },
+        {
+            "category": "single-chat",
+            "expected": [
+                "chat"
+            ],
+            "prompt": "What is the capital of France"
         }
     ],
     "description": "Synthetic labelled evaluation set for the rule-based IR-01 intent classifier. Not the ML-01 training dataset and not human-reviewed production data; it measures the deterministic router only, with no SLM/ML claim."

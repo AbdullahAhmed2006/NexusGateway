@@ -11,8 +11,12 @@ import { recordTurnMemory } from "./memory";
 import { modelCallsPerDay, permitsRemote, readRoutingPreference } from "./provider-policy";
 import {
   codeInputFits,
+  geminiConfigured,
+  generateChatViaPool,
   generateCode,
   generateCodeViaPool,
+  generateImageViaGemini,
+  generateSearchViaGemini,
   hasConfiguredModel,
   poolConfigured,
   PoolHttpError,
@@ -43,7 +47,6 @@ type Reservation = {
   revisionOf: string | null;
 };
 
-const clarify = "Which task should Nexus run? Ask for source code, name a term to find in a document, or choose an intent in the composer.";
 const fence = "\x60\x60\x60";
 
 function notice(step: PlannedStep, summary: string): TaskResult {
@@ -148,11 +151,18 @@ export async function reserveTurn(ownerId: string, threadId: string, requestId: 
     }
     const preference = await readRoutingPreference(sql, ownerId);
     const codeTasks = plan.filter(({ task, input }) => task.intent === "code" && codeInputFits(input)).length;
+    // Chat, grounded search and image generation dispatch through the
+    // provider pool (Gemini primary), so they reserve model calls too:
+    // initial attempt + fallback attempts on other keys/providers.
+    const poolTasks = plan.filter(({ task }) => ["chat", "search", "media"].includes(task.intent)).length;
     // Reserve per code task: initial attempt + one repair/fallback.
     // With pool keys and external consent, one extra dispatch covers a
     // 429/5xx retry on the next key (see produceCode dispatch budget).
-    const callsPerCodeTask = preference.allow_remote && poolConfigured() ? 3 : 2;
-    const modelCalls = hasConfiguredModel(preference.allow_remote) ? codeTasks * callsPerCodeTask : 0;
+    // Pool-first coding may still fall back to Ollama, so reserve for both.
+    const callsPerCodeTask = preference.allow_remote && poolConfigured() ? 5 : 2;
+    const modelCalls = hasConfiguredModel(preference.allow_remote)
+      ? codeTasks * callsPerCodeTask + poolTasks * 3
+      : 0;
     if (modelCalls) {
       const [limit] = await sql.query<{ total: number }>(`
         SELECT coalesce(sum(model_calls), 0)::int AS total FROM nexus.turn_jobs
@@ -281,8 +291,38 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
     }
   };
 
+  const runOllama = (initial: CodeProvider) =>
+    runOllamaRecovery(job, step, initial, deadline, countedDispatch, usageEvents, tryPool, allowRemote);
+
+  // Gemini is the primary coding model: the provider pool goes first
+  // whenever external consent and pool keys are present. On-premises /
+  // external Ollama remains the fallback when the pool cannot answer.
+  if (allowRemote && poolConfigured()) {
+    const pooled = await tryPool(false);
+    if (pooled?.status === "complete") return pooled;
+    const adapter = job.modelCalls > 0 ? await selectCodeProvider(allowRemote, input) : null;
+    if (!adapter) return pooled;
+    const fallback = await runOllama(adapter);
+    return fallback.status === "complete" ? fallback : (pooled ?? fallback);
+  }
   let adapter: CodeProvider | null = job.modelCalls > 0 ? await selectCodeProvider(allowRemote, input) : null;
   if (!adapter) return tryPool(false);
+  return runOllama(adapter);
+}
+
+async function runOllamaRecovery(
+  job: Reservation,
+  step: PlannedStep,
+  initialAdapter: CodeProvider,
+  deadline: number,
+  countedDispatch: () => void,
+  usageEvents: DispatchUsageEvent[],
+  tryPool: (repair: boolean) => Promise<{ entry: ReturnType<typeof providerPoolEntry>; result: TaskResult; status: "complete" | "blocked" | "failed"; detail: string } | null>,
+  allowRemote: boolean,
+) {
+  const { ownerId } = job;
+  const { task, input } = step;
+  let adapter: CodeProvider | null = initialAdapter;
 
   const recovery = await runProviderRecovery({
     initial: adapter,
@@ -352,13 +392,151 @@ async function produceCode(job: Reservation, step: PlannedStep, deadline: number
   };
 }
 
+const consentNotice =
+  "External models are off for your account, so Gemini cannot answer yet. "
+  + "Enable external providers in Privacy (Provider preferences), then send the prompt again.";
+
+type PoolStepOutput = {
+  entry: ReturnType<typeof providerPoolEntry>;
+  result: TaskResult;
+  status: "complete" | "blocked" | "failed";
+  detail: string;
+};
+
+/**
+ * Chat / search / media steps through the provider pool. Gemini is
+ * primary; consent is re-checked before every dispatch. Failures are
+ * honest notices, never a clarification or a faked result.
+ */
+async function producePoolStep(
+  job: Reservation,
+  step: PlannedStep,
+  deadline: number,
+  onDispatch: () => void,
+  usageEvents: DispatchUsageEvent[],
+): Promise<PoolStepOutput> {
+  const { ownerId } = job;
+  const { task, input } = step;
+  const entry = providerPoolEntry("gemini");
+  const blocked = (summary: string, detail: string): PoolStepOutput => ({
+    entry, result: notice(step, summary), status: "blocked", detail,
+  });
+
+  const wantsImage = task.intent === "media"
+    && /\b(image|illustration|illustrate|photo|poster|portrait|logo|banner|icon|infographic|diagram|graphic|picture|drawing|artwork|chart)\b/i.test(input)
+    && !/\b(video|audio|slides|presentation|voice|music|song)\b/i.test(input);
+  if (task.intent === "media" && !wantsImage) {
+    return blocked(
+      "Only image generation is available right now. Video, audio and slides generation are not active yet — ask for an image instead.",
+      "No eligible media provider for this format",
+    );
+  }
+  if (!poolConfigured() || ((task.intent === "search" || task.intent === "media") && !geminiConfigured())) {
+    return blocked(
+      task.intent === "chat"
+        ? "No chat model is configured on this deployment yet."
+        : "Gemini is not configured on this deployment, so this step cannot run yet.",
+      "No eligible provider configured",
+    );
+  }
+  if (!job.allowRemote || !await permitsRemote(ownerId)) {
+    return blocked(consentNotice, "External provider consent is required");
+  }
+
+  const options = {
+    userId: ownerId,
+    input,
+    deadline,
+    maxAttempts: 3,
+    onDispatch,
+    beforeDispatch: async () => {
+      if (!await permitsRemote(ownerId)) throw new ProviderFailure("consent");
+    },
+  };
+  try {
+    if (task.intent === "media") {
+      const generated = await generateImageViaGemini(options);
+      usageEvents.push({
+        attemptIndex: usageEvents.length, providerProfileId: generated.entry.id,
+        provider: generated.entry.provider, model: generated.entry.model,
+        environment: "external", repair: false, outcome: "complete",
+        usage: null, inputChars: input.length,
+      });
+      const extension = generated.image.mimeType.split("/")[1] ?? "png";
+      return {
+        entry: generated.entry,
+        result: {
+          taskId: task.id, intent: task.intent, kind: "image",
+          summary: generated.caption || "Generated image",
+          image: { name: `nexus-${task.id}-image.${extension}`, ...generated.image },
+        },
+        status: "complete",
+        detail: `Image generated by Gemini via the provider pool (key ${generated.maskedKeyId})`,
+      };
+    }
+    const generated = task.intent === "search"
+      ? await generateSearchViaGemini(options)
+      : await generateChatViaPool(options);
+    usageEvents.push({
+      attemptIndex: usageEvents.length, providerProfileId: generated.entry.id,
+      provider: generated.entry.provider, model: generated.entry.model,
+      environment: "external", repair: false, outcome: "complete",
+      usage: null, inputChars: input.length,
+    });
+    return {
+      entry: generated.entry,
+      result: { taskId: task.id, intent: task.intent, kind: "notice", summary: generated.text },
+      status: "complete",
+      detail: task.intent === "search"
+        ? `Grounded web answer from Gemini Google Search (key ${generated.maskedKeyId})`
+        : `Answer returned by ${generated.entry.provider} via the provider pool (key ${generated.maskedKeyId})`,
+    };
+  } catch (error) {
+    if (error instanceof PoolQuotaError) return blocked(error.reason, "Per-user provider quota reached");
+    if (error instanceof PoolQueueTimeoutError) {
+      return {
+        entry,
+        result: notice(step, "All configured model providers are busy and the queue wait timed out. Edit the prompt to start a new model request."),
+        status: "failed", detail: "All configured model providers are busy",
+      };
+    }
+    if (error instanceof PoolHttpError) {
+      const detail = error.status === 429
+        ? "Configured model providers are rate limited"
+        : `Configured model providers became unavailable (last HTTP ${error.status || "network"})`;
+      return {
+        entry,
+        result: notice(step, detail + ". Edit the prompt to start a new model request."),
+        status: "failed", detail,
+      };
+    }
+    if (error instanceof ProviderFailure) {
+      if (error.category === "consent") return blocked(consentNotice, "External model permission was withdrawn");
+      const details: Record<ProviderFailure["category"], string> = {
+        "timed-out": "Model time limit reached",
+        format: task.intent === "media"
+          ? "Gemini did not return a usable image (the image model may be unavailable or out of quota)"
+          : "Model output could not be validated",
+        consent: "External model permission was withdrawn",
+        unavailable: "Selected model service became unavailable",
+      };
+      const detail = details[error.category];
+      return {
+        entry,
+        result: notice(step, detail + ". Edit the prompt to start a new model request."),
+        status: "failed", detail,
+      };
+    }
+    throw error;
+  }
+}
+
 async function produce(job: Reservation, onDispatch: () => void, usageEvents: DispatchUsageEvent[]) {
   const { plan, ownerId, manual } = job;
   const trace: RouteTrace = emptyTrace(manual);
   if (job.repairedPlan) trace.repairedPlan = true;
   if (job.revisionOf) trace.revisionOf = job.revisionOf;
   const deadline = Date.now() + 44_000;
-  if (!plan.length) return { results: [] as TaskResult[], trace, answer: clarify };
 
   type StepOutput = { result: TaskResult; trace: TraceStep };
   const runStep = async (step: PlannedStep, completed: ReadonlyMap<string, StepOutput>): Promise<StepOutput> => {
@@ -389,10 +567,13 @@ async function produce(job: Reservation, onDispatch: () => void, usageEvents: Di
         status = lookup.allowed ? "complete" : "blocked";
         detail = lookup.allowed ? "Checked your private document index" : "Document indexing consent is required";
       } else if (task.intent !== "code") {
-        status = "blocked";
-        const service = task.intent === "search" ? "search" : "media";
-        detail = `No eligible ${service} provider`;
-        result = notice(step, task.intent === "search" ? "Web research is unavailable. No search provider is active." : "Media generation is unavailable. No media provider is active.");
+        const generated = await producePoolStep(job, step, deadline, onDispatch, usageEvents);
+        provider = generated.entry.provider;
+        model = generated.entry.model;
+        profile = `${generated.entry.id}@${generated.entry.version}`;
+        status = generated.status;
+        result = generated.result;
+        detail = generated.detail;
       } else {
         const generated = await produceCode(job, step, deadline, onDispatch, usageEvents);
         if (generated) {
@@ -414,7 +595,9 @@ async function produce(job: Reservation, onDispatch: () => void, usageEvents: Di
         } else {
           status = "blocked";
           detail = "No eligible coding model";
-          result = notice(step, "No configured coding model is available within your provider preferences and prompt limit.");
+          result = notice(step, poolConfigured() && !job.allowRemote
+            ? consentNotice
+            : "No configured coding model is available within your provider preferences and prompt limit.");
         }
       }
     } catch {

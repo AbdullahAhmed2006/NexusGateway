@@ -113,6 +113,11 @@ export function poolConfigured() {
   return getProviderPool().configured;
 }
 
+/** Gemini keys configured: image generation and grounded search need them. */
+export function geminiConfigured() {
+  return getProviderPool().keyCountFor("gemini") > 0;
+}
+
 export function poolSnapshot(): PoolSnapshot {
   return getProviderPool().snapshot();
 }
@@ -124,7 +129,7 @@ export function providerPoolEntry(provider?: PoolProviderId, model?: string): Mo
     version: registryVersion,
     provider: registryEntry?.displayName ?? "Provider pool",
     model: model ?? registryEntry?.model ?? "Multiple",
-    intents: ["code"],
+    intents: registryEntry?.id === "gemini" ? ["chat", "code", "search", "media"] : ["chat", "code"],
     status: registryEntry && getProviderPool().keyCountFor(registryEntry.id) > 0 ? "active" : "unconfigured",
     environment: "external",
     active: Boolean(registryEntry && getProviderPool().keyCountFor(registryEntry.id) > 0),
@@ -424,6 +429,262 @@ export async function generateCodeViaPool(options: {
   return {
     output: result.value,
     entry: providerPoolEntry(result.provider, result.model),
+    maskedKeyId: result.maskedKeyId,
+    attempts: result.attempts,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Gemini-primary chat, grounded search and image generation.
+//
+// Chat goes through the same provider pool as code (Gemini first, Groq /
+// OpenRouter fallback on provider failure). Search and image generation
+// use Gemini's native Generative Language API with the same owner-supplied
+// NEXUS_GEMINI_KEYS key from the pool lease: keys go only into request
+// headers and are never logged or returned. Callers must already hold
+// external-provider consent; `beforeDispatch` re-checks it per attempt.
+// ---------------------------------------------------------------------------
+
+export const GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image";
+export const GEMINI_SEARCH_MODEL = "gemini-2.5-flash";
+
+export const chatSystemPrompt = [
+  "You are Nexus Gateway, a helpful AI assistant inside the Nexus Gateway workspace.",
+  "Nexus Gateway is a multi-model LLM gateway: a supervisor router sends each task to a specialised worker (chat, coding, document search over uploaded files, web research, media generation) and shows a routing trace naming the provider and model that answered.",
+  "Answer the user's message directly and helpfully in the user's own language and script, including Roman Urdu when they write Roman Urdu.",
+  "If asked which model or provider is answering, say the routing trace below the answer names the exact provider and model for this reply; Gemini is the primary model and other providers are only fallback.",
+  "Use plain text or light Markdown. Do not claim to have browsed the web or generated media in this chat reply.",
+].join(" ");
+
+export type PoolDispatchOptions = {
+  userId: string;
+  input: string;
+  deadline: number;
+  maxAttempts: number;
+  onDispatch: () => void;
+  beforeDispatch: () => Promise<void>;
+};
+
+export type PoolTextResult = {
+  text: string;
+  entry: ModelProfile;
+  maskedKeyId: string;
+  attempts: number;
+};
+
+async function poolFetch(url: string, init: RequestInit, deadline: number): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+    });
+  } catch {
+    if (Date.now() >= deadline) throw new ProviderFailure("timed-out");
+    throw new PoolHttpError(0);
+  }
+  if (!response.ok) {
+    const retryAfter = retryAfterMs(response);
+    await response.body?.cancel().catch(() => null);
+    throw new PoolHttpError(response.status, retryAfter);
+  }
+  return response;
+}
+
+async function readJsonCapped(response: Response, capBytes: number): Promise<unknown> {
+  if (Number(response.headers.get("content-length") ?? 0) > capBytes) {
+    await response.body?.cancel().catch(() => null);
+    throw new ProviderFailure("format");
+  }
+  const text = await response.text();
+  if (text.length > capBytes) throw new ProviderFailure("format");
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ProviderFailure("format");
+  }
+}
+
+function poolExecuteOptions(options: PoolDispatchOptions, capability: "chat" | "search" | "image") {
+  const remaining = options.deadline - Date.now();
+  if (remaining <= 0) throw new ProviderFailure("timed-out");
+  return {
+    userId: options.userId,
+    capability,
+    maxAttempts: options.maxAttempts,
+    queueTimeoutMs: Math.max(0, Math.min(15_000, remaining - 1_000)),
+  };
+}
+
+/** General chat through the pool: Gemini first, Groq/OpenRouter fallback. */
+export async function generateChatViaPool(options: PoolDispatchOptions): Promise<PoolTextResult> {
+  const { input, deadline, onDispatch, beforeDispatch } = options;
+  const result = await getProviderPool().execute(poolExecuteOptions(options, "chat"), async (lease) => {
+    await beforeDispatch();
+    onDispatch();
+    const response = await poolFetch(`${lease.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${lease.apiKey}` },
+      body: JSON.stringify({
+        model: lease.model,
+        temperature: 0.4,
+        max_tokens: 2048,
+        messages: [
+          { role: "system", content: chatSystemPrompt },
+          { role: "user", content: input },
+        ],
+      }),
+    }, deadline);
+    const data = await readJsonCapped(response, 512_000) as {
+      choices?: { message?: { content?: unknown } }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+    };
+    const content = data.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim() || content.length > 20_000) {
+      throw new ProviderFailure("format");
+    }
+    return {
+      value: content.trim(),
+      tokens: data.usage
+        ? { prompt: data.usage.prompt_tokens, completion: data.usage.completion_tokens, total: data.usage.total_tokens }
+        : undefined,
+    };
+  });
+  return {
+    text: result.value,
+    entry: providerPoolEntry(result.provider, result.model),
+    maskedKeyId: result.maskedKeyId,
+    attempts: result.attempts,
+  };
+}
+
+type GeminiPart = {
+  text?: unknown;
+  inlineData?: { mimeType?: unknown; data?: unknown };
+  inline_data?: { mime_type?: unknown; data?: unknown };
+};
+type GeminiCandidate = {
+  content?: { parts?: GeminiPart[] };
+  groundingMetadata?: {
+    groundingChunks?: { web?: { uri?: unknown; title?: unknown } }[];
+  };
+};
+
+function geminiParts(data: unknown): { parts: GeminiPart[]; candidate: GeminiCandidate } {
+  const candidate = (data as { candidates?: GeminiCandidate[] })?.candidates?.[0];
+  const parts = candidate?.content?.parts;
+  if (!candidate || !Array.isArray(parts)) throw new ProviderFailure("format");
+  return { parts, candidate };
+}
+
+/** Extract answer text plus grounding sources from a Gemini search reply. */
+export function parseGeminiSearchResponse(data: unknown): string {
+  const { parts, candidate } = geminiParts(data);
+  const text = parts.map((part) => (typeof part.text === "string" ? part.text : "")).join("").trim();
+  if (!text || text.length > 20_000) throw new ProviderFailure("format");
+  const sources: string[] = [];
+  for (const chunk of candidate.groundingMetadata?.groundingChunks ?? []) {
+    const uri = chunk.web?.uri;
+    if (typeof uri !== "string" || !/^https:\/\//.test(uri)) continue;
+    const title = typeof chunk.web?.title === "string" && chunk.web.title.trim() ? chunk.web.title.trim() : uri;
+    const line = `- ${title}: ${uri}`;
+    if (!sources.includes(line)) sources.push(line);
+    if (sources.length >= 8) break;
+  }
+  return sources.length ? `${text}\n\nSources:\n${sources.join("\n")}` : text;
+}
+
+/** Extract the generated image (and any caption text) from a Gemini reply. */
+export function parseGeminiImageResponse(data: unknown): { mimeType: string; dataUrl: string; caption: string } {
+  const { parts } = geminiParts(data);
+  const caption = parts.map((part) => (typeof part.text === "string" ? part.text : "")).join(" ").trim().slice(0, 500);
+  for (const part of parts) {
+    const inline = part.inlineData ?? (part.inline_data
+      ? { mimeType: part.inline_data.mime_type, data: part.inline_data.data }
+      : undefined);
+    if (!inline) continue;
+    const mimeType = typeof inline.mimeType === "string" ? inline.mimeType : "";
+    const base64 = typeof inline.data === "string" ? inline.data : "";
+    if (!/^image\/(png|jpeg|webp)$/.test(mimeType)) continue;
+    // Cap the stored artifact: results persist as JSON on the turn.
+    if (!base64 || base64.length > 4_000_000 || !/^[A-Za-z0-9+/=]+$/.test(base64)) continue;
+    return { mimeType, dataUrl: `data:${mimeType};base64,${base64}`, caption };
+  }
+  throw new ProviderFailure("format");
+}
+
+async function geminiNativeGenerate(
+  options: PoolDispatchOptions,
+  capability: "search" | "image",
+  model: string,
+  body: Record<string, unknown>,
+  capBytes: number,
+) {
+  const { deadline, onDispatch, beforeDispatch } = options;
+  return getProviderPool().execute(poolExecuteOptions(options, capability), async (lease) => {
+    await beforeDispatch();
+    onDispatch();
+    const response = await poolFetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": lease.apiKey },
+        body: JSON.stringify(body),
+      },
+      deadline,
+    );
+    const data = await readJsonCapped(response, capBytes) as {
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
+    };
+    return {
+      value: data,
+      tokens: data.usageMetadata
+        ? {
+            prompt: data.usageMetadata.promptTokenCount,
+            completion: data.usageMetadata.candidatesTokenCount,
+            total: data.usageMetadata.totalTokenCount,
+          }
+        : undefined,
+    };
+  });
+}
+
+/** Web research via Gemini Google Search grounding. Never faked. */
+export async function generateSearchViaGemini(options: PoolDispatchOptions): Promise<PoolTextResult> {
+  const result = await geminiNativeGenerate(options, "search", GEMINI_SEARCH_MODEL, {
+    contents: [{ role: "user", parts: [{ text: options.input }] }],
+    tools: [{ google_search: {} }],
+    generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+  }, 1_000_000);
+  return {
+    text: parseGeminiSearchResponse(result.value),
+    entry: providerPoolEntry(result.provider, GEMINI_SEARCH_MODEL),
+    maskedKeyId: result.maskedKeyId,
+    attempts: result.attempts,
+  };
+}
+
+export type PoolImageResult = {
+  image: { mimeType: string; dataUrl: string };
+  caption: string;
+  entry: ModelProfile;
+  maskedKeyId: string;
+  attempts: number;
+};
+
+/** Image generation via the Gemini image model on the same pool key. */
+export async function generateImageViaGemini(options: PoolDispatchOptions): Promise<PoolImageResult> {
+  const result = await geminiNativeGenerate(options, "image", GEMINI_IMAGE_MODEL, {
+    contents: [{ role: "user", parts: [{ text: options.input }] }],
+    generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+  }, 6_000_000);
+  const parsed = parseGeminiImageResponse(result.value);
+  return {
+    image: { mimeType: parsed.mimeType, dataUrl: parsed.dataUrl },
+    caption: parsed.caption,
+    entry: providerPoolEntry(result.provider, GEMINI_IMAGE_MODEL),
     maskedKeyId: result.maskedKeyId,
     attempts: result.attempts,
   };

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, scryptSync } from "node:crypto";
 
 // IR-03: multi-provider key pool and routing.
 //
@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 // scope; a shared store (e.g. Redis) is the multi-instance follow-up.
 
 export type PoolProviderId = "gemini" | "groq" | "openrouter";
-export type PoolCapability = "code" | "chat" | "document";
+export type PoolCapability = "code" | "chat" | "document" | "image" | "search";
 export type PoolCostTier = "free-tier" | "paid";
 
 export type ProviderRegistryEntry = {
@@ -40,7 +40,9 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     envVar: "NEXUS_GEMINI_KEYS",
     model: "gemini-2.5-flash",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    capabilities: ["code", "chat", "document"],
+    // Gemini is the primary provider: chat, coding, image generation
+    // and grounded search all start here; Groq/OpenRouter are fallback.
+    capabilities: ["code", "chat", "document", "image", "search"],
     costTier: "free-tier",
     contextLimit: 1_000_000,
     defaultRpm: 15,
@@ -88,10 +90,25 @@ export function parseKeyList(raw: string | undefined): string[] {
   return keys;
 }
 
-/** Masked identifier safe for logs, metering, UI and consent binding. */
+const maskedKeyIdCache = new Map<string, string>();
+
+/**
+ * Masked identifier safe for logs, metering, UI and consent binding.
+ * Derived with scrypt (a slow KDF) rather than a fast hash, so a leaked
+ * masked id cannot be brute-forced back to the API key cheaply. Results
+ * are cached per key, so the KDF cost is paid once per configured key,
+ * never per request. Shape is unchanged: provider-position-8hex.
+ */
 export function maskedKeyId(provider: PoolProviderId, key: string, index: number): string {
-  const digest = createHash("sha256").update(key).digest("hex").slice(0, 8);
-  return `${provider}-${index + 1}-${digest}`;
+  const cacheKey = `${provider}:${index}:${key}`;
+  const cached = maskedKeyIdCache.get(cacheKey);
+  if (cached) return cached;
+  const digest = scryptSync(key, `nexus-masked-key:${provider}:${index}`, 32, {
+    N: 16384, r: 8, p: 1,
+  }).toString("hex").slice(0, 8);
+  const masked = `${provider}-${index + 1}-${digest}`;
+  maskedKeyIdCache.set(cacheKey, masked);
+  return masked;
 }
 
 export class PoolHttpError extends Error {
@@ -444,12 +461,19 @@ export class ProviderPool {
       && key.dayCount < key.rpdLimit;
   }
 
-  /** Least-loaded score: in-flight dominates, then minute/day usage. */
+  /**
+   * Provider order dominates: Gemini (order 0) is always picked while
+   * any of its keys is eligible, and Groq/OpenRouter only serve as
+   * fallback when Gemini keys are cooling down, rate-limited, at a
+   * window limit, saturated, or have just failed (execute() excludes
+   * tried keys / avoids failed providers). Within one provider the
+   * least-loaded key wins.
+   */
   private score(key: KeyState): number {
-    return (key.inFlight / key.maxInFlight) * 4
+    return key.providerOrder * 100
+      + (key.inFlight / key.maxInFlight) * 4
       + (key.minute.length / key.rpmLimit) * 2
       + key.dayCount / key.rpdLimit
-      + key.providerOrder * 0.01
       + key.index * 0.001;
   }
 

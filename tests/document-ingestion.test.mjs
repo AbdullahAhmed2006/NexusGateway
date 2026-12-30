@@ -38,3 +38,18 @@ test("VR-01 extracts text-based PDF and rejects scanned/encrypted PDF clearly", 
 test("VR-01 chunk writes are batched", () => {
   assert.deepEqual(batches([1,2,3,4,5], 2), [[1,2],[3,4],[5]]);
 });
+
+test("VR-01 PDF extraction is linear on adversarial unmatched delimiters", () => {
+  // Many unmatched parentheses/brackets used to backtrack the old
+  // extraction regexes; the scanner must finish fast with a clear error.
+  const adversarial = "%PDF-1.4\n" + "(".repeat(200_000) + "[".repeat(200_000) + "\\".repeat(50_000);
+  const started = performance.now();
+  assert.throws(
+    () => extractPdfText(new TextEncoder().encode(adversarial)),
+    /No extractable text/,
+  );
+  assert.ok(performance.now() - started < 2000, "adversarial PDF scan must stay fast");
+  // Well-formed text before adversarial trailing bytes still extracts.
+  const mixed = "%PDF-1.4\n(Hello Nexus) Tj\n" + "(".repeat(100_000);
+  assert.match(extractPdfText(new TextEncoder().encode(mixed)), /Hello Nexus/);
+});
