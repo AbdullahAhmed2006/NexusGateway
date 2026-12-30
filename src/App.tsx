@@ -120,9 +120,9 @@ function WorkspaceShell({ account, refresh, clear }: {
   const title = effectiveView === "workspace" ? workspace.thread?.title ?? titles.workspace : titles[effectiveView];
 
   return (
-    <div className="relative flex h-dvh min-h-0 overflow-hidden bg-canvas text-zinc-100 antialiased">
+    <div className="relative flex h-dvh min-h-0 overflow-hidden bg-[#050505] text-white antialiased">
       <a href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-indigo-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white">
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-black">
         Skip to main content
       </a>
       <Sidebar account={account} threads={workspace.threads} query={workspace.query} onSearch={workspace.setQuery} currentView={effectiveView}
@@ -131,12 +131,10 @@ function WorkspaceShell({ account, refresh, clear }: {
         onThread={openThread} onSignOut={() => void signOut()} />
 
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <div aria-hidden="true" className="ng-orb ng-orb-a z-0 -top-32 right-0 h-96 w-96" />
-        <div aria-hidden="true" className="ng-orb ng-orb-b z-0 bottom-0 left-1/3 h-80 w-80" />
-        <header className="relative z-10 flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4 sm:px-8">
+                <header className="relative z-10 flex h-[72px] shrink-0 items-center gap-3 border-b border-[#262626] px-4 sm:px-8">
           <button ref={navToggleRef} aria-label="Open navigation" aria-expanded={sidebarOpen} aria-controls="nexus-sidebar" className="grid min-h-11 min-w-11 place-items-center rounded-lg border border-zinc-800 text-zinc-200 hover:bg-zinc-800 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={18} aria-hidden="true" /></button>
-          <h1 className="min-w-0 flex-1 truncate text-2xl font-semibold tracking-tight">{title}</h1>
-          <div className="ng-accent-text flex shrink-0 items-center gap-2 text-xs" role="status" aria-live="polite">
+          <h1 className="min-w-0 flex-1 truncate text-[26px] font-normal tracking-tight text-white">{title}</h1>
+          <div className="flex shrink-0 items-center gap-2 text-xs text-[#a3a3a3]" role="status" aria-live="polite">
             <Radio size={15} aria-hidden="true" />
             <span>{workspace.busy ? "Streaming" : routingLabel}</span>
           </div>

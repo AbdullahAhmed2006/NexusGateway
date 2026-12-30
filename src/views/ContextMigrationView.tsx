@@ -181,7 +181,7 @@ export function ContextMigrationView({ onNavigate }: { onNavigate: (view: View) 
               Open workspace
             </button>
           </div>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-zinc-400">
             Only approved facts migrate; unreviewed and rejected facts stay behind. The target
             model is recorded as provenance — per-turn routing still picks the serving model.
           </p>
@@ -230,7 +230,7 @@ export function ContextMigrationView({ onNavigate }: { onNavigate: (view: View) 
               <li key={checkpoint.checkpointId}
                 className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.06] p-3 text-sm">
                 <span className="font-medium text-zinc-100">{checkpoint.label}</span>
-                <span className="text-xs text-zinc-500">
+                <span className="text-xs text-zinc-400">
                   {checkpoint.factCount} fact(s){checkpoint.hasState ? " · state" : ""} · {dateLabel(checkpoint.createdAt)}
                 </span>
                 <span className="ml-auto flex gap-2">

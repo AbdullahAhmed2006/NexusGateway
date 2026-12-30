@@ -87,7 +87,7 @@ export function AnalyticsView(_props: AnalyticsViewProps) {
           <button
             onClick={() => setTab("billing")}
             className={`pb-3 text-sm font-medium transition duration-150 border-b-2 mr-6 ${
-              tab === "billing" ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-500 hover:text-zinc-300"
+              tab === "billing" ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-400 hover:text-zinc-300"
             }`}
           >
             Usage
@@ -95,7 +95,7 @@ export function AnalyticsView(_props: AnalyticsViewProps) {
           <button
             onClick={() => setTab("security")}
             className={`pb-3 text-sm font-medium transition duration-150 border-b-2 ${
-              tab === "security" ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-500 hover:text-zinc-300"
+              tab === "security" ? "border-indigo-500 text-zinc-100" : "border-transparent text-zinc-400 hover:text-zinc-300"
             }`}
           >
             Security &amp; Access
@@ -143,7 +143,7 @@ export function AnalyticsView(_props: AnalyticsViewProps) {
                 <div className="mt-4 space-y-3">
                   {usage.byModel.map((entry) => (
                     <div key={`${entry.providerProfile}-${entry.model}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                      <span className="text-zinc-200">{entry.model} <span className="text-xs text-zinc-500">({entry.providerProfile})</span></span>
+                      <span className="text-zinc-200">{entry.model} <span className="text-xs text-zinc-400">({entry.providerProfile})</span></span>
                       <span className="font-mono text-xs text-zinc-400">
                         {entry.totalTokens.toLocaleString()} tokens · {entry.measuredDispatches} measured dispatch(es)
                         {entry.unknownDispatches > 0 ? ` · ${entry.unknownDispatches} unknown` : ""}

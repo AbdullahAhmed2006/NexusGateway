@@ -4,8 +4,8 @@
 
 /* Matte black design tokens. tailwind.config.ts maps these to bg-canvas and bg-surface. */
 :root {
-  --ng-canvas: #0e0f14;
-  --ng-surface: #171820;
+  --ng-canvas: #050505;
+  --ng-surface: #141414;
   color-scheme: dark;
 }
 
@@ -20,8 +20,8 @@ button, a, input, select, textarea {
 }
 
 ::selection {
-  background: rgb(var(--ng-btn-a));
-  color: rgb(var(--ng-on-accent));
+  background: #ffffff;
+  color: #050505;
 }
 
 .nexus-code .syntax-keyword, .nexus-code .syntax-selector, .nexus-code .syntax-tag { color: #c4b5fd; }
@@ -70,57 +70,40 @@ button, a, input, select, textarea {
    accent-tinted border and soft coloured shadow. Text stays zinc-100/200
    on a dark base, so contrast is preserved. */
 .ng-glass {
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.025) 55%, rgb(var(--ng-accent) / 0.05));
-  border: 1px solid rgb(255 255 255 / 0.09);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 18px 40px -18px rgb(0 0 0 / 0.65), 0 8px 32px -12px rgb(var(--ng-accent) / 0.28);
-  backdrop-filter: blur(18px) saturate(1.35);
-  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  background: #141414;
+  border: 1px solid #262626;
 }
 .ng-glass-soft {
-  background: linear-gradient(160deg, rgb(255 255 255 / 0.055), rgb(255 255 255 / 0.02));
-  border: 1px solid rgb(255 255 255 / 0.08);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 10px 28px -14px rgb(0 0 0 / 0.6);
-  backdrop-filter: blur(14px) saturate(1.25);
-  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  background: #141414;
+  border: 1px solid #262626;
 }
 
 /* Interactive primary button: accent gradient, hover lift + shine sweep,
    press scale. Transform/opacity only, so it stays cheap. */
 .ng-btn-primary {
   position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, rgb(var(--ng-btn-a)), rgb(var(--ng-btn-b)));
-  color: rgb(var(--ng-on-accent));
-  box-shadow: 0 8px 24px -8px rgb(var(--ng-accent) / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
-  transition: transform 180ms ease, box-shadow 180ms ease, filter 180ms ease;
+  background: #ffffff;
+  color: #050505;
+  transition: transform 180ms ease, background 180ms ease;
 }
-.ng-btn-primary::after {
-  content: "";
-  position: absolute; inset: 0;
-  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%);
-  transform: translateX(-120%);
-  transition: transform 550ms ease;
-  pointer-events: none;
-}
-.ng-btn-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 30px -8px rgb(var(--ng-accent) / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.3); }
-.ng-btn-primary:hover:not(:disabled)::after { transform: translateX(120%); }
+.ng-btn-primary:hover:not(:disabled) { transform: translateY(-1px); background: #e5e5e5; }
 .ng-btn-primary:active:not(:disabled) { transform: translateY(0) scale(0.97); }
 
 .ng-btn-ghost { transition: transform 180ms ease, border-color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
-.ng-btn-ghost:hover:not(:disabled) { transform: translateY(-1px); border-color: rgb(var(--ng-accent) / 0.45); box-shadow: 0 8px 22px -10px rgb(var(--ng-accent) / 0.55); }
+.ng-btn-ghost:hover:not(:disabled) { transform: translateY(-1px); border-color: #404040; background: rgb(255 255 255 / 0.04); }
 .ng-btn-ghost:active:not(:disabled) { transform: scale(0.97); }
 
 .ng-card-hover { transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease, background 220ms ease; }
-.ng-card-hover:hover { transform: translateY(-2px); border-color: rgb(var(--ng-accent) / 0.45); box-shadow: 0 14px 34px -14px rgb(var(--ng-accent) / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.09); }
+.ng-card-hover:hover { transform: translateY(-2px); border-color: #404040; }
 .ng-card-hover:active { transform: translateY(0) scale(0.99); }
 
 .ng-nav-item { transition: transform 180ms ease, background 180ms ease, color 180ms ease; }
 .ng-nav-item:hover { transform: translateX(2px); }
-.ng-nav-active { background: linear-gradient(90deg, rgb(var(--ng-accent) / 0.22), rgb(var(--ng-accent-2) / 0.1)); color: rgb(var(--ng-accent-text)); box-shadow: inset 2px 0 0 rgb(var(--ng-accent)); }
+.ng-nav-active { background: rgb(255 255 255 / 0.07); color: #ffffff; box-shadow: inset 2px 0 0 rgb(var(--ng-accent)); }
 
-.ng-field:focus { border-color: rgb(var(--ng-accent) / 0.7) !important; box-shadow: 0 0 0 3px rgb(var(--ng-accent) / 0.25); }
+.ng-field:focus { border-color: #525252 !important; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.12); }
 .ng-composer { transition: border-color 250ms ease, box-shadow 250ms ease; }
-.ng-composer:focus-within { border-color: rgb(var(--ng-accent) / 0.55); box-shadow: 0 0 0 3px rgb(var(--ng-accent) / 0.18), 0 18px 44px -16px rgb(var(--ng-accent) / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.09); }
+.ng-composer:focus-within { border-color: #525252; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.1); }
 
 /* Ambient orbs: slow drift, accent coloured, hidden when glow is off. */
 .ng-orb { position: absolute; border-radius: 9999px; pointer-events: none; filter: blur(70px); will-change: transform, opacity; }
@@ -144,10 +127,23 @@ button, a, input, select, textarea {
 
 @keyframes ng-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .ng-skeleton-bar {
-  background: linear-gradient(100deg, rgb(255 255 255 / 0.05) 40%, rgb(var(--ng-accent) / 0.16) 50%, rgb(255 255 255 / 0.05) 60%);
+  background: linear-gradient(100deg, rgb(255 255 255 / 0.05) 40%, rgb(255 255 255 / 0.12) 50%, rgb(255 255 255 / 0.05) 60%);
   background-size: 200% 100%;
   animation: ng-shimmer 1.6s linear infinite;
 }
 
 @keyframes ng-spin { to { transform: rotate(360deg); } }
 .ng-spinner { animation: ng-spin 0.8s linear infinite; }
+
+/* GPT X style: scroll reveal + hero gradient artwork (gradient lives
+   only in the hero artwork/glow, never in buttons or cards). */
+.ng-reveal { opacity: 0; transform: translateY(24px); transition: opacity 700ms ease, transform 700ms cubic-bezier(0.22, 1, 0.36, 1); }
+.ng-reveal.ng-in { opacity: 1; transform: translateY(0); }
+.ng-hero-art {
+  background:
+    radial-gradient(60% 90% at 20% 10%, rgb(59 130 246 / 0.55), transparent 60%),
+    radial-gradient(55% 85% at 80% 20%, rgb(168 85 247 / 0.5), transparent 60%),
+    radial-gradient(70% 100% at 55% 110%, rgb(217 70 239 / 0.45), transparent 65%),
+    #0a0a0a;
+}
+@media (prefers-reduced-motion: reduce) { .ng-reveal { opacity: 1; transform: none; } }
