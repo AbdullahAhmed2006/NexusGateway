@@ -37,12 +37,12 @@ def validate(path, allow_draft):
             continue
         try:
             records.append((n, json.loads(line)))
-        except json.JSONDecodeError as e:
-            errors.append(f"line {n}: invalid JSON: {e}")
+        except json.JSONDecodeError:
+            errors.append(f"line {n}: invalid JSON")
     ids, prompts = Counter(), Counter()
     cats, labels, rtypes = Counter(), Counter(), Counter()
     for n, r in records:
-        tag = f"line {n} ({r.get('id', '?')})"
+        tag = f"line {n}"
         if not isinstance(r, dict):
             errors.append(f"{tag}: record is not an object"); continue
         missing, extra = FIELDS - r.keys(), r.keys() - FIELDS
@@ -55,7 +55,7 @@ def validate(path, allow_draft):
             errors.append(f"{tag}: prompt must be a non-empty string")
         else: prompts[norm(r["prompt"])] += 1
         cat = r.get("category")
-        if cat not in CATEGORIES: errors.append(f"{tag}: bad category {cat!r}")
+        if cat not in CATEGORIES: errors.append(f"{tag}: bad category")
         else: cats[cat] += 1
         subs = r.get("sub_tasks")
         if not isinstance(subs, list) or not subs:
@@ -68,7 +68,7 @@ def validate(path, allow_draft):
             if not isinstance(s, dict) or set(s) != {"text", "intent", "depends_on"}:
                 errors.append(f"{tag}: sub_tasks[{i}] must have exactly text/intent/depends_on"); continue
             if s["intent"] not in LABELS:
-                errors.append(f"{tag}: sub_tasks[{i}] bad intent {s['intent']!r}")
+                errors.append(f"{tag}: sub_tasks[{i}] bad intent")
             else: labels[s["intent"]] += 1
             deps = s["depends_on"]
             if not isinstance(deps, list) or any(not isinstance(d, int) or d < 0 or d >= i for d in deps):
@@ -81,7 +81,7 @@ def validate(path, allow_draft):
             if "clarification" not in str(r.get("notes", "")).lower():
                 errors.append(f"{tag}: ambiguous records must state expected clarification in notes")
         if r.get("source") not in SOURCES:
-            errors.append(f"{tag}: bad source {r.get('source')!r}")
+            errors.append(f"{tag}: bad source")
         notes = str(r.get("notes", ""))
         if "provenance" not in notes.lower():
             errors.append(f"{tag}: notes must contain a provenance note")
@@ -111,13 +111,13 @@ def validate(path, allow_draft):
             if not approver: errors.append(f"{tag}: ai-assisted review requires an approver")
             if not reviewed_at: errors.append(f"{tag}: ai-assisted review requires reviewed_at")
         else:
-            errors.append(f"{tag}: bad reviewer_type {rt!r} (human|ai-assisted|null)")
+            errors.append(f"{tag}: bad reviewer_type (human|ai-assisted|null)")
     for dup, c in ids.items():
-        if c > 1: errors.append(f"duplicate id {dup!r} x{c}")
+        if c > 1: errors.append(f"duplicate id x{c}")
     for dup, c in prompts.items():
-        if c > 1: errors.append(f"duplicate prompt (normalized) {dup!r} x{c}")
+        if c > 1: errors.append(f"duplicate prompt (normalized) x{c}")
     total = len(records)
-    print(f"File: {path}")
+    print("File: (path withheld)")
     print(f"Records: {total}")
     print("Categories:", dict(cats), "| shares:", {k: f"{v/total:.0%}" for k, v in cats.items()} if total else {})
     print("Sub-task labels:", dict(labels), f"({sum(labels.values())} sub-tasks)")

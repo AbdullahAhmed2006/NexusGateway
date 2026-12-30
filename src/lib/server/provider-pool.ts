@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, scryptSync } from "node:crypto";
 
 // IR-03: multi-provider key pool and routing.
 //
@@ -90,10 +90,25 @@ export function parseKeyList(raw: string | undefined): string[] {
   return keys;
 }
 
-/** Masked identifier safe for logs, metering, UI and consent binding. */
+const maskedKeyIdCache = new Map<string, string>();
+
+/**
+ * Masked identifier safe for logs, metering, UI and consent binding.
+ * Derived with scrypt (a slow KDF) rather than a fast hash, so a leaked
+ * masked id cannot be brute-forced back to the API key cheaply. Results
+ * are cached per key, so the KDF cost is paid once per configured key,
+ * never per request. Shape is unchanged: provider-position-8hex.
+ */
 export function maskedKeyId(provider: PoolProviderId, key: string, index: number): string {
-  const digest = createHash("sha256").update(key).digest("hex").slice(0, 8);
-  return `${provider}-${index + 1}-${digest}`;
+  const cacheKey = `${provider}:${index}:${key}`;
+  const cached = maskedKeyIdCache.get(cacheKey);
+  if (cached) return cached;
+  const digest = scryptSync(key, `nexus-masked-key:${provider}:${index}`, 32, {
+    N: 16384, r: 8, p: 1,
+  }).toString("hex").slice(0, 8);
+  const masked = `${provider}-${index + 1}-${digest}`;
+  maskedKeyIdCache.set(cacheKey, masked);
+  return masked;
 }
 
 export class PoolHttpError extends Error {

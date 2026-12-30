@@ -8,7 +8,6 @@ if (!/^[A-Za-z0-9_-]{43,128}$/.test(token ?? "")) {
   throw new Error("Set NEXUS_OLLAMA_TOKEN to a base64url secret of at least 32 bytes.");
 }
 
-const upstream = "http://127.0.0.1:11434";
 const model = "gemma4:e4b";
 const digest = (value) => createHash("sha256").update(value).digest();
 const expected = digest(`Bearer ${token}`);
@@ -73,7 +72,9 @@ const server = createServer(async (request, response) => {
   response.on("close", () => cancelled.abort());
   try {
     const body = chat ? JSON.stringify(await readChat(request)) : undefined;
-    const result = await fetch(upstream + request.url, {
+    // Fixed upstream URL per allowlisted route: request.url is never
+    // concatenated into the fetch target (SSRF taint).
+    const result = await fetch(tags ? "http://127.0.0.1:11434/api/tags" : "http://127.0.0.1:11434/api/chat", {
       method: request.method, headers: chat ? { "Content-Type": "application/json" } : undefined, body,
       redirect: "error", signal: AbortSignal.any([cancelled.signal, AbortSignal.timeout(chat ? 45_000 : 2_000)]),
     });

@@ -27,25 +27,101 @@ export function validateDocumentFile(name: string, size: number): IngestionResul
 }
 
 function decodePdfLiteral(value: string): string {
-  return value
-    .replace(/\\n/g, "\n").replace(/\\r/g, "\r").replace(/\\t/g, "\t")
-    .replace(/\\([()\\])/g, "$1")
-    .replace(/\\([0-7]{1,3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    if (char !== "\\" || i + 1 >= value.length) { out += char; continue; }
+    const next = value[++i];
+    if (next === "n") out += "\n";
+    else if (next === "r") out += "\r";
+    else if (next === "t") out += "\t";
+    else if (next === "(" || next === ")" || next === "\\") out += next;
+    else if (next >= "0" && next <= "7") {
+      let octal = next;
+      while (octal.length < 3 && i + 1 < value.length && value[i + 1] >= "0" && value[i + 1] <= "7") {
+        octal += value[++i];
+      }
+      out += String.fromCharCode(parseInt(octal, 8));
+    } else out += next;
+  }
+  return out;
+}
+
+/**
+ * Parse a PDF literal string starting at raw[start] === "(".
+ * Linear scan with escape and nesting handling; returns null when the
+ * literal is unterminated (caller stops scanning, so adversarial input
+ * with many unmatched parentheses stays linear, never backtracking).
+ */
+function parsePdfLiteral(raw: string, start: number): { value: string; end: number } | null {
+  let depth = 1;
+  let i = start + 1;
+  const valueStart = i;
+  while (i < raw.length) {
+    const char = raw[i];
+    if (char === "\\") { i += 2; continue; }
+    if (char === "(") depth++;
+    else if (char === ")") {
+      depth--;
+      if (depth === 0) return { value: raw.slice(valueStart, i), end: i + 1 };
+    }
+    i++;
+  }
+  return null;
+}
+
+function skipPdfWhitespace(raw: string, index: number): number {
+  let i = index;
+  while (i < raw.length && (raw[i] === " " || raw[i] === "\n" || raw[i] === "\r" || raw[i] === "\t" || raw[i] === "\f" || raw[i] === "\0")) i++;
+  return i;
 }
 
 // Dependency-free PDF text extraction for uncompressed text-showing streams.
 // Scanned/encrypted/compressed PDFs are rejected clearly instead of guessed.
+// Extraction is a linear scanner over the uploaded bytes: no regular
+// expressions run over untrusted content (ReDoS-safe on adversarial PDFs).
 export function extractPdfText(bytes: Uint8Array): string {
   const raw = new TextDecoder("latin1").decode(bytes);
   if (!raw.startsWith("%PDF-")) throw new Error("Not a PDF file.");
-  if (/\/Encrypt\b/.test(raw)) throw new Error("Encrypted PDFs are not supported.");
+  if (raw.includes("/Encrypt")) throw new Error("Encrypted PDFs are not supported.");
   const pieces: string[] = [];
-  for (const match of raw.matchAll(/\((?:\\.|[^()\\])*\)\s*(?:Tj|'|")/g)) {
-    pieces.push(decodePdfLiteral(match[0].slice(1, match[0].lastIndexOf(")"))));
-  }
-  for (const array of raw.matchAll(/\[((?:\\.|[^\]])*)\]\s*TJ/g)) {
-    for (const match of array[1].matchAll(/\((?:\\.|[^()\\])*\)/g)) {
-      pieces.push(decodePdfLiteral(match[0].slice(1, -1)));
+  let i = 0;
+  while (i < raw.length) {
+    const char = raw[i];
+    if (char === "(") {
+      const literal = parsePdfLiteral(raw, i);
+      if (!literal) break; // unterminated: nothing well-formed can follow
+      const operatorAt = skipPdfWhitespace(raw, literal.end);
+      const operator = raw.slice(operatorAt, operatorAt + 2);
+      if (operator === "Tj" || raw[operatorAt] === "'" || raw[operatorAt] === '"') {
+        pieces.push(decodePdfLiteral(literal.value));
+      }
+      i = literal.end;
+    } else if (char === "[") {
+      // TJ array: collect literal strings until the closing bracket.
+      const collected: string[] = [];
+      let j = i + 1;
+      let closed = false;
+      while (j < raw.length) {
+        if (raw[j] === "(") {
+          const literal = parsePdfLiteral(raw, j);
+          if (!literal) { j = raw.length; break; }
+          collected.push(decodePdfLiteral(literal.value));
+          j = literal.end;
+        } else if (raw[j] === "]") {
+          closed = true;
+          j++;
+          break;
+        } else {
+          j++;
+        }
+      }
+      if (!closed) break;
+      const operatorAt = skipPdfWhitespace(raw, j);
+      if (raw.slice(operatorAt, operatorAt + 2) === "TJ") pieces.push(...collected);
+      i = j;
+    } else {
+      i++;
     }
   }
   const content = pieces.join("\n").trim();
