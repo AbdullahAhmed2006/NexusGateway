@@ -70,7 +70,7 @@ export function KnowledgeBaseView({ onNavigate }: { onNavigate: (view: View) => 
         {error && <Notice tone="error">{error}</Notice>}
         {message && <Notice tone="success">{message}</Notice>}
         <section className="space-y-4 rounded-2xl border border-white/[0.08] bg-surface p-5">
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><UploadCloud className="text-indigo-300" size={20} /> Upload a document</h2>
+          <h2 className="flex items-center gap-2 text-base font-semibold"><UploadCloud className="text-indigo-300" size={20} /> Upload a document</h2>
           <p className="text-sm text-zinc-400">Upload UTF-8 text, Markdown, source code, or text-based PDF up to 5 MB. Scanned or encrypted PDFs are rejected. Manage ingestion and indexing permissions in Privacy.</p>
           <form onSubmit={upload} className="space-y-4">
             <label className="block text-sm">Document file

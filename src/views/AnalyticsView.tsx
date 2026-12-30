@@ -75,7 +75,7 @@ export function AnalyticsView(_props: AnalyticsViewProps) {
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-[1080px] px-6 py-8 lg:px-8">
         <div className="mb-6">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">Account &amp; Infrastructure</p>
+          <p className="text-xs font-semibold uppercase tracking-wider text-indigo-400">Account &amp; Infrastructure</p>
           <h2 className="mt-1 text-2xl font-bold tracking-[-0.02em] text-zinc-100">Settings &amp; Usage</h2>
           <p className="mt-1 text-sm text-zinc-400">
             Measured model-call and token usage for the last 24 hours, reported by the provider.

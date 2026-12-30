@@ -52,37 +52,37 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
   return (
     <>
       {open && <button className="absolute inset-0 z-30 bg-black/65 lg:hidden" onClick={onClose} aria-label="Close navigation overlay" />}
-      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-r border-white/[0.07] bg-[#13141b] lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
+      <aside id="nexus-sidebar" aria-label="Nexus navigation" className={`absolute inset-y-0 left-0 z-40 w-[min(18rem,calc(100vw-2rem))] flex-col border-r border-white/[0.07] bg-[#13141b]/90 backdrop-blur-xl lg:static lg:flex lg:w-[16.25rem] lg:shrink-0 ${open ? "flex" : "hidden"}`}>
         <div className="flex h-16 shrink-0 items-center gap-3 border-b border-white/[0.07] px-4">
           <Logo size={25} />
-          <span className="flex-1 text-sm font-semibold tracking-tight">Nexus Gateway</span>
+          <span className="flex-1 text-base font-semibold tracking-tight">Nexus Gateway</span>
           <button ref={closeRef} aria-label="Close navigation" onClick={onClose} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-zinc-400 hover:bg-zinc-800 lg:hidden"><X size={19} aria-hidden="true" /></button>
         </div>
-        <div className="shrink-0 space-y-3 px-3 pt-4">
+        <div className="shrink-0 space-y-4 px-4 pt-4">
           <button className={`${solidButton} w-full justify-center`} disabled={disabled} onClick={onNew}><Plus size={17} aria-hidden="true" /> New conversation</button>
           <nav aria-label="Workspace pages" className="space-y-0.5">
             {navigation.map(({ id, label, icon: Icon }) => <button key={id} onClick={() => onNavigate(id)}
               aria-current={id === currentView ? "page" : undefined}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition ${
+              className={`flex w-full items-center gap-2 rounded-lg px-4 py-2 text-left text-sm transition ${
                 id === currentView ? "bg-indigo-500/15 text-indigo-100" : "text-zinc-300 hover:bg-white/[0.05]"
               }`}><Icon size={16} aria-hidden="true" /> {label}</button>)}
           </nav>
         </div>
-        <div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-white/[0.07] px-3 pt-3">
+        <div className="mt-4 flex min-h-0 flex-1 flex-col border-t border-white/[0.07] px-4 pt-4">
           <h2 className="px-1 text-xs font-medium text-zinc-400">Conversations</h2>
           <label className="relative mt-1 block shrink-0">
-            <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-4 text-zinc-400" />
+            <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-4 text-zinc-400" />
             <span className="sr-only">Search conversations</span>
             <input className={`${fieldClass} !py-2 pl-8`} type="search" maxLength={100} placeholder="Search conversations" value={query} onChange={(event) => onSearch(event.target.value)} />
           </label>
           <ul className="mt-2 min-h-0 flex-1 overflow-y-auto pb-2">
             {threads.map((thread) => <li key={thread.id}>
               <button disabled={disabled} onClick={() => onThread(thread.id)} aria-current={thread.id === activeThread && currentView === "workspace" ? "true" : undefined}
-                className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-xs disabled:opacity-60 ${thread.id === activeThread && currentView === "workspace" ? "bg-white/[0.08] text-zinc-100" : "text-zinc-300 hover:bg-white/[0.05]"}`}>
+                className={`flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left text-sm disabled:opacity-60 ${thread.id === activeThread && currentView === "workspace" ? "bg-white/[0.08] text-zinc-100" : "text-zinc-300 hover:bg-white/[0.05]"}`}>
                 {thread.pinned && <Pin size={13} aria-hidden="true" className="mt-0.5 shrink-0 text-indigo-300" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{thread.title}</span>
-                  <span className="mt-0.5 block text-[11px] text-zinc-400">{timeLabel(thread.updated_at)}</span>
+                  <span className="mt-0.5 block text-xs text-zinc-400">{timeLabel(thread.updated_at)}</span>
                 </span>
               </button>
             </li>)}
@@ -98,20 +98,20 @@ export function Sidebar({ account, currentView, threads, query, onSearch, active
           </ul>
         </div>
         <div className="shrink-0 border-t border-white/[0.07]">
-          {account.mode === "local" && process.env.NEXT_PUBLIC_NEXUS_SHOW_PROTOTYPES === "1" && <details className="px-3 py-2">
+          {account.mode === "local" && process.env.NEXT_PUBLIC_NEXUS_SHOW_PROTOTYPES === "1" && <details className="px-4 py-2">
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-1.5 text-xs text-zinc-400 hover:bg-white/[0.05]">
               <LayoutGrid size={14} /> Prototype views <ChevronDown size={14} className="ml-auto" />
             </summary>
-            {prototypes.map((page) => <button key={page.id} onClick={() => onNavigate(page.id)} className="block w-full rounded-lg px-3 py-1.5 text-left text-xs text-zinc-300 hover:bg-white/[0.05]">{page.label}</button>)}
+            {prototypes.map((page) => <button key={page.id} onClick={() => onNavigate(page.id)} className="block w-full rounded-lg px-4 py-2 text-left text-xs text-zinc-300 hover:bg-white/[0.05]">{page.label}</button>)}
           </details>}
-          <div className="flex items-center gap-2 border-t border-white/[0.07] px-3 py-3">
-            <button aria-label="Manage your account" onClick={() => onNavigate("account")} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-0.5 text-left hover:bg-white/[0.05]">
+          <div className="flex items-center gap-2 border-t border-white/[0.07] px-4 py-4">
+            <button aria-label="Manage your account" onClick={() => onNavigate("account")} className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-white/[0.05]">
               <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-indigo-300/20 bg-indigo-500/20 text-xs font-semibold text-indigo-100">
                 {account.profile.has_avatar ? <img src={`/api/user/avatar?v=${encodeURIComponent(account.profile.updated_at)}`} alt="" className="size-full object-cover" /> : account.profile.name[0]?.toUpperCase()}
               </span>
               <span className="min-w-0">
-                <span className="block truncate text-xs font-medium">{account.profile.name}</span>
-                <span className="mt-0.5 block truncate text-[11px] text-zinc-400">{account.email}</span>
+                <span className="block truncate text-sm font-medium">{account.profile.name}</span>
+                <span className="mt-0.5 block truncate text-xs text-zinc-400">{account.email}</span>
               </span>
             </button>
             <button title="Sign out" aria-label="Sign out" onClick={onSignOut} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-zinc-400 hover:bg-white/[0.05] hover:text-white"><LogOut size={17} aria-hidden="true" /></button>

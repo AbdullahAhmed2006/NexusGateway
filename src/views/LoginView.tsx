@@ -99,8 +99,8 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
             </ul>
           </div>
         </section>
-        <section className="order-1 rounded-2xl border border-white/[0.09] bg-surface p-5 shadow-xl shadow-black/20 sm:p-8 lg:order-none">
-          <h2 className="text-xl font-semibold tracking-tight">{action === "signin" ? "Sign in" : action === "signup" ? "Create your account" : action === "verify" ? "Enter verification code" : "Reset your password"}</h2>
+        <section className="order-1 rounded-2xl border border-white/[0.09] bg-white/[0.04] p-6 shadow-xl backdrop-blur-xl shadow-black/20 sm:p-8 lg:order-none">
+          <h2 className="text-2xl font-semibold tracking-tight">{action === "signin" ? "Sign in" : action === "signup" ? "Create your account" : action === "verify" ? "Enter verification code" : "Reset your password"}</h2>
           <p className="mt-1 text-sm text-zinc-400">
             {action === "signin" ? "Continue to your workspace." : action === "signup" ? "Verify your email before signing in." : action === "verify" ? "Enter the 6-digit code sent to your email. The verification link in the same email also works." : "We’ll send a password reset link to your email."}
           </p>

@@ -96,7 +96,7 @@ export function VoiceCapture({ disabled, onTranscript }: Props) {
         >
           <Mic size={15} /> Voice
         </button>
-        <span role="status" className="hidden max-w-56 text-[11px] leading-tight text-zinc-400 sm:block">
+        <span role="status" className="hidden max-w-56 text-xs leading-tight text-zinc-400 sm:block">
           {voiceUnsupportedMessage}
         </span>
       </span>
@@ -121,7 +121,7 @@ export function VoiceCapture({ disabled, onTranscript }: Props) {
           <Mic size={15} /> Voice
         </button>
       )}
-      <span role="status" aria-live="polite" className="min-w-0 truncate text-[11px] text-zinc-400">
+      <span role="status" aria-live="polite" className="min-w-0 truncate text-xs text-zinc-400">
         {interim || status}
       </span>
     </span>

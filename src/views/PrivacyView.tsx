@@ -45,7 +45,7 @@ export function PrivacyView({ onNavigate }: { onNavigate: (view: View) => void }
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-7">
         <section className="space-y-2">
-          <h2 className="text-xl font-semibold tracking-tight">Processing choices</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Processing choices</h2>
           <p className="text-sm text-zinc-400">{policy ? `Policy version ${policy.version}` : "Loading policy…"} · Each choice applies to your account.</p>
         </section>
         {error && <Notice tone="error">{error}</Notice>}

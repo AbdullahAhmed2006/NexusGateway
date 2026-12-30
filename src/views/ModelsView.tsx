@@ -53,7 +53,7 @@ export function ModelsView() {
       <div className="mx-auto max-w-4xl space-y-5 px-5 py-7 sm:px-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-semibold">Routing profiles {registry && <span className="ml-1 font-mono text-sm text-zinc-400">v{registry.version}</span>}</h2>
+            <h2 className="text-2xl font-semibold">Routing profiles {registry && <span className="ml-1 font-mono text-sm text-zinc-400">v{registry.version}</span>}</h2>
             <p className="mt-1 text-sm text-zinc-400">The catalog lists which services support each intent and which model versions are available. It is read-only: there is no admin role or billing control in this build.</p>
           </div>
           <button className={secondaryButton} disabled={refreshing} onClick={() => void load()}>

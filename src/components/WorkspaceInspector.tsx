@@ -27,7 +27,7 @@ export function WorkspaceInspector({ turns, latest, busy, onClose }: { turns: Tu
   const steps = latest?.trace.steps ?? [];
 
   return (
-    <aside aria-label="Workspace inspector" className="max-h-[min(38dvh,22rem)] shrink-0 overflow-y-auto border-b border-white/[0.08] bg-surface px-4 py-3 sm:px-7">
+    <aside aria-label="Workspace inspector" className="max-h-[min(38dvh,22rem)] shrink-0 overflow-y-auto border-b border-white/[0.08] bg-white/[0.04] backdrop-blur-xl px-4 py-3 sm:px-7">
       <div className="mx-auto max-w-5xl space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-semibold"><Files size={15} className="text-indigo-200" /> Workspace inspector</h2>

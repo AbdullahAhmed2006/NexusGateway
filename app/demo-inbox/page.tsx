@@ -44,7 +44,7 @@ export default function DemoInbox() {
     <main className="mx-auto max-w-2xl px-5 py-10 text-zinc-100">
       <a className={secondaryButton} href="/"><ArrowLeft size={16} /> Back to Nexus Gateway</a>
       <div className="mt-8 rounded-2xl border border-zinc-800 bg-surface p-5 sm:p-8">
-        <h1 className="flex items-center gap-3 text-xl font-semibold"><Mail className="text-indigo-300" size={21} /> Demo inbox</h1>
+        <h1 className="flex items-center gap-3 text-2xl font-semibold"><Mail className="text-indigo-300" size={21} /> Demo inbox</h1>
         <p className="mt-2 text-sm text-zinc-400">Use a test address such as student@example.test. Messages are available on this computer for one day.</p>
         <form onSubmit={submit} className="my-5 flex flex-wrap items-end gap-2">
           <label className="min-w-[12rem] flex-1 text-sm text-zinc-200">Test email address

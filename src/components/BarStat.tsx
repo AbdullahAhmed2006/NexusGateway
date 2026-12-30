@@ -16,7 +16,7 @@ export function BarStat({
   return (
     <div className="rounded-xl border border-zinc-800/50 bg-surface p-5">
       <div className="flex items-center justify-between">
-        <p className="text-[13px] text-zinc-400">{label}</p>
+        <p className="text-sm text-zinc-400">{label}</p>
         <span className="font-mono text-xs text-zinc-500">{pct}%</span>
       </div>
       <p className="mt-4 font-mono text-2xl font-semibold tracking-tight">{display}</p>
