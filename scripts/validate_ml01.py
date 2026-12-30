@@ -46,8 +46,8 @@ def validate(path, allow_draft):
         if not isinstance(r, dict):
             errors.append(f"{tag}: record is not an object"); continue
         missing, extra = FIELDS - r.keys(), r.keys() - FIELDS
-        if missing: errors.append(f"{tag}: missing fields {sorted(missing)}")
-        if extra: warnings.append(f"{tag}: extra fields {sorted(extra)}")
+        if missing: errors.append(f"{tag}: missing required fields")
+        if extra: warnings.append(f"{tag}: extra fields present")
         if not isinstance(r.get("id"), str) or not r["id"].strip():
             errors.append(f"{tag}: id must be a non-empty string")
         else: ids[r["id"]] += 1
@@ -97,7 +97,7 @@ def validate(path, allow_draft):
                 errors.append(f"{tag}: secret/PII screening hit: {label}")
         rt, reviewer, approver, reviewed_at = (r.get("reviewer_type"), r.get("reviewer"),
                                                r.get("approver"), r.get("reviewed_at"))
-        rtypes[rt] += 1
+        rtypes[rt if rt in (None, "human", "ai-assisted") else "invalid"] += 1
         if rt is None:
             if not allow_draft:
                 errors.append(f"{tag}: draft record (reviewer_type null); use --allow-draft if intended")
@@ -125,9 +125,10 @@ def validate(path, allow_draft):
           f"| human-reviewed={rtypes.get('human',0)} ai-assisted={rtypes.get('ai-assisted',0)} draft={rtypes.get(None,0)}")
     dup_rate = (sum(c-1 for c in prompts.values() if c > 1) / total) if total else 0
     print(f"Duplicate prompt rate: {dup_rate:.1%}")
-    for w in warnings: print("WARNING:", w)
-    for e in errors: print("ERROR:", e)
-    print("RESULT:", "FAIL" if errors else "PASS", f"({len(errors)} errors, {len(warnings)} warnings)")
+    # Counts only: never print record-derived values (CodeQL clear-text logging).
+    print(f"Warnings: {len(warnings)}")
+    print(f"Errors: {len(errors)}")
+    print("RESULT:", "FAIL" if errors else "PASS")
     return 1 if errors else 0
 
 if __name__ == "__main__":

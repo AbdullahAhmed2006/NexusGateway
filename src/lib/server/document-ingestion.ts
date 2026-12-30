@@ -1,4 +1,5 @@
 // VR-01 large-file ingestion policy. Keep limits visible and rejections clear.
+import { inflateSync } from "node:zlib";
 export const maxDocumentBytes = 5 * 1024 * 1024;
 export const documentBatchSize = 50;
 export const supportedDocumentExtensions = [
@@ -76,15 +77,53 @@ function skipPdfWhitespace(raw: string, index: number): number {
   return i;
 }
 
+
+function decodePdfHex(value: string): string {
+  const clean = value.replace(/\s+/g, "");
+  let out = "";
+  for (let i = 0; i + 1 < clean.length; i += 2) {
+    const code = parseInt(clean.slice(i, i + 2), 16);
+    if (!Number.isNaN(code)) out += String.fromCharCode(code);
+  }
+  // UTF-16BE hex strings (common in slide PDFs) start with FEFF.
+  if (out.charCodeAt(0) === 0xfe && out.charCodeAt(1) === 0xff) {
+    let text = "";
+    for (let i = 2; i + 1 < out.length; i += 2) text += String.fromCharCode((out.charCodeAt(i) << 8) | out.charCodeAt(i + 1));
+    return text;
+  }
+  return out;
+}
+
+function pdfContentStreams(bytes: Uint8Array, raw: string): string[] {
+  const streams: string[] = [];
+  let at = 0;
+  while (at < raw.length) {
+    const start = raw.indexOf("stream", at);
+    if (start < 0) break;
+    if (raw.slice(start - 3, start) === "end") { at = start + 6; continue; }
+    let dataStart = start + 6;
+    if (raw[dataStart] === "\r" && raw[dataStart + 1] === "\n") dataStart += 2;
+    else if (raw[dataStart] === "\n" || raw[dataStart] === "\r") dataStart += 1;
+    const end = raw.indexOf("endstream", dataStart);
+    if (end < 0) break;
+    const dict = raw.slice(Math.max(0, start - 1024), start);
+    const data = bytes.subarray(dataStart, end);
+    if (dict.includes("FlateDecode")) {
+      try { streams.push(new TextDecoder("latin1").decode(inflateSync(data))); }
+      catch { try { streams.push(new TextDecoder("latin1").decode(inflateSync(data.subarray(0, data.length - 1)))); } catch { /* skip bad stream */ } }
+    } else {
+      streams.push(raw.slice(dataStart, end));
+    }
+    at = end + 9;
+  }
+  return streams;
+}
+
+function scanPdfText(raw: string, pieces: string[]): void {
 // Dependency-free PDF text extraction for uncompressed text-showing streams.
-// Scanned/encrypted/compressed PDFs are rejected clearly instead of guessed.
+// Compressed (FlateDecode) streams are inflated; scanned/encrypted PDFs are rejected clearly.
 // Extraction is a linear scanner over the uploaded bytes: no regular
 // expressions run over untrusted content (ReDoS-safe on adversarial PDFs).
-export function extractPdfText(bytes: Uint8Array): string {
-  const raw = new TextDecoder("latin1").decode(bytes);
-  if (!raw.startsWith("%PDF-")) throw new Error("Not a PDF file.");
-  if (raw.includes("/Encrypt")) throw new Error("Encrypted PDFs are not supported.");
-  const pieces: string[] = [];
   let i = 0;
   while (i < raw.length) {
     const char = raw[i];
@@ -97,6 +136,15 @@ export function extractPdfText(bytes: Uint8Array): string {
         pieces.push(decodePdfLiteral(literal.value));
       }
       i = literal.end;
+    } else if (char === "<" && raw[i + 1] !== "<") {
+      const close = raw.indexOf(">", i + 1);
+      if (close < 0) break;
+      const operatorAt = skipPdfWhitespace(raw, close + 1);
+      const operator = raw.slice(operatorAt, operatorAt + 2);
+      if (operator === "Tj" || raw[operatorAt] === "'" || raw[operatorAt] === '"') {
+        pieces.push(decodePdfHex(raw.slice(i + 1, close)));
+      }
+      i = close + 1;
     } else if (char === "[") {
       // TJ array: collect literal strings until the closing bracket.
       const collected: string[] = [];
@@ -108,6 +156,11 @@ export function extractPdfText(bytes: Uint8Array): string {
           if (!literal) { j = raw.length; break; }
           collected.push(decodePdfLiteral(literal.value));
           j = literal.end;
+        } else if (raw[j] === "<" && raw[j + 1] !== "<") {
+          const close = raw.indexOf(">", j + 1);
+          if (close < 0) { j = raw.length; break; }
+          collected.push(decodePdfHex(raw.slice(j + 1, close)));
+          j = close + 1;
         } else if (raw[j] === "]") {
           closed = true;
           j++;
@@ -124,9 +177,18 @@ export function extractPdfText(bytes: Uint8Array): string {
       i++;
     }
   }
-  const content = pieces.join("\n").trim();
+}
+
+export function extractPdfText(bytes: Uint8Array): string {
+  const raw = new TextDecoder("latin1").decode(bytes);
+  if (!raw.startsWith("%PDF-")) throw new Error("Not a PDF file.");
+  if (raw.includes("/Encrypt")) throw new Error("Encrypted PDFs are not supported.");
+  const pieces: string[] = [];
+  for (const stream of pdfContentStreams(bytes, raw)) scanPdfText(stream, pieces);
+  if (!pieces.length) scanPdfText(raw, pieces);
+  const content = pieces.join("\n").replace(/[ \t]+/g, " ").trim();
   if (!content) {
-    throw new Error("No extractable text was found in this PDF. Scanned or compressed PDFs are not supported yet.");
+    throw new Error("No extractable text was found in this PDF. It may be a scanned/image PDF, which needs OCR and is not supported yet.");
   }
   return content;
 }
