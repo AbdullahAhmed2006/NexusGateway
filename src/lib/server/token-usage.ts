@@ -399,3 +399,19 @@ export async function purgeExpiredUsageEvents(
   `, [ownerId, String(days)]);
   return rows.length;
 }
+
+/** Scheduler entry (SM-04): purge expired detailed usage for all owners.
+ * Called only by the CRON_SECRET-protected cron route. */
+export async function purgeAllExpiredUsageEvents(
+  sql: Sql,
+  retentionDays: number = usageRetentionDays,
+): Promise<number> {
+  const days = Number.isInteger(retentionDays) && retentionDays > 0 ? retentionDays : usageRetentionDays;
+  if (!(await hasUsageTable(sql))) return 0;
+  const rows = await sql.query<{ id: number }>(`
+    DELETE FROM nexus.model_usage_events
+    WHERE created_at < now() - ($1 || ' days')::interval
+    RETURNING id
+  `, [String(days)]);
+  return rows.length;
+}

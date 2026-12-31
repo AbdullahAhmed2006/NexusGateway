@@ -240,7 +240,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             { icon: Code2, label: "Write code", hint: "Routed to the coding model", action: () => chooseTool("code", "Write code to ") },
           ].map((item) => (
             <button key={item.label} type="button" role="menuitem" onClick={item.action}
-              className="flex min-h-9 w-full items-center gap-3 rounded-2xl px-3 py-1 text-left sm:min-h-11 sm:py-2 transition hover:bg-white/[0.07] focus-visible:bg-white/[0.07] focus-visible:outline-none">
+              className="flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-1 text-left sm:min-h-11 sm:py-2 transition hover:bg-white/[0.07] focus-visible:bg-white/[0.07] focus-visible:outline-none">
               <item.icon size={19} className="shrink-0 text-zinc-200" aria-hidden="true" />
               <span className="min-w-0">
                 <span className="block text-[15px] text-white">{item.label}</span>
@@ -254,7 +254,7 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
             {routingOptions.map((option) => (
               <button key={option.value} type="button" role="menuitemradio" aria-checked={intent === option.value}
                 onClick={() => { haptic(8); setIntent(option.value); setPlusMenu(false); textarea.current?.focus(); }}
-                className="flex min-h-10 w-full items-center gap-1.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/[0.07] focus-visible:bg-white/[0.07] focus-visible:outline-none">
+                className="flex min-h-11 w-full items-center gap-1.5 rounded-xl px-2 py-1.5 text-left transition hover:bg-white/[0.07] focus-visible:bg-white/[0.07] focus-visible:outline-none">
                 <span className="grid size-4 shrink-0 place-items-center">{intent === option.value && <Check size={16} className="text-white" aria-hidden="true" />}</span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm text-white">{option.label}</span>
@@ -267,13 +267,13 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
       <div aria-busy={busy} className="ng-composer flex items-end gap-0.5 rounded-[20px] border border-[#262626] bg-[#1a1a1a] p-[2px] transition focus-within:border-[#404040] sm:gap-1 sm:rounded-[32px] sm:p-2">
         <button ref={plusButton} type="button" aria-label="Add document or tool" aria-haspopup="menu" aria-expanded={plusMenu}
           onClick={() => { haptic(8); setPlusMenu(!plusMenu); }}
-          className="grid size-9 shrink-0 place-items-center rounded-full text-zinc-100 sm:size-11 transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
+          className="grid size-11 shrink-0 place-items-center rounded-full text-zinc-100 transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
           {plusMenu ? <X size={15} className="sm:size-[22px]" /> : <Plus size={15} className="sm:size-[22px]" />}
         </button>
         {intent !== "auto" && (
           <span className="mb-1 flex shrink-0 items-center gap-1 self-center rounded-full border border-[#333] py-0.5 pl-2 pr-1 text-[11px] text-zinc-200 sm:text-xs">
             <Waypoints size={11} aria-hidden="true" /> {routingOptions.find((o) => o.value === intent)?.label}
-            <button type="button" aria-label="Reset routing to Auto-route" onClick={() => setIntent("auto")} className="grid size-5 place-items-center rounded-full hover:bg-white/10 focus-visible:outline focus-visible:outline-2"><X size={11} /></button>
+            <button type="button" aria-label="Reset routing to Auto-route" onClick={() => setIntent("auto")} className="-my-3 grid size-11 shrink-0 place-items-center rounded-full hover:bg-white/10 focus-visible:outline focus-visible:outline-2"><X size={11} /></button>
           </span>
         )}
         <textarea ref={textarea} rows={1}
@@ -287,9 +287,9 @@ export function WorkspaceView({ thread, turns, partial, loading, busy, error, fa
           textarea.current?.focus();
         }} />
         {busy
-          ? <button type="button" aria-label="Stop generating" onClick={onCancel} className="grid size-9 shrink-0 place-items-center rounded-full text-black transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:size-11"><span className="grid size-7 place-items-center rounded-full bg-white transition hover:bg-zinc-200 sm:size-11"><CircleStop size={14} className="sm:size-5" /></span></button>
+          ? <button type="button" aria-label="Stop generating" onClick={onCancel} className="grid size-11 shrink-0 place-items-center rounded-full text-black transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:size-11"><span className="grid size-7 place-items-center rounded-full bg-white transition hover:bg-zinc-200 sm:size-11"><CircleStop size={14} className="sm:size-5" /></span></button>
           : <button type="submit" aria-label="Send prompt" disabled={!prompt.trim() || loading} title={!prompt.trim() ? "Type a prompt first" : "Send prompt"}
-              className="grid size-9 shrink-0 place-items-center rounded-full text-black transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-35 active:scale-[0.96] sm:size-11"><span className="grid size-7 place-items-center rounded-full bg-white transition hover:bg-zinc-200 sm:size-11"><ArrowUp size={14} className="sm:size-5" /></span></button>}
+              className="grid size-11 shrink-0 place-items-center rounded-full text-black transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-35 active:scale-[0.96] sm:size-11"><span className="grid size-7 place-items-center rounded-full bg-white transition hover:bg-zinc-200 sm:size-11"><ArrowUp size={14} className="sm:size-5" /></span></button>}
       </div>
     </form>
   );

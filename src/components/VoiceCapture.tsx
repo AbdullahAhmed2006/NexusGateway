@@ -86,7 +86,7 @@ export function VoiceCapture({ disabled, onTranscript, variant = "label" }: Prop
     }
   }
 
-  const iconButton = "grid size-9 shrink-0 sm:size-11 place-items-center rounded-full text-zinc-200 transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45";
+  const iconButton = "grid size-11 shrink-0 place-items-center rounded-full text-zinc-200 transition hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-45";
   if (supported === false) {
     if (variant === "icon") return (
       <button type="button" className={iconButton} disabled aria-label="Voice input unavailable in this browser" title={voiceUnsupportedMessage}><Mic size={14} className="sm:size-5" /></button>
