@@ -450,6 +450,15 @@ export const GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image";
 // grounding quota is 0 on free tier (verified AI Studio rate limits
 // 2026-12-31), so search stays on 2.5-flash while chat uses Flash Lite.
 export const GEMINI_SEARCH_MODEL = "gemini-2.5-flash";
+// Documented grounding-capable IDs, tried in order on HTTP 404/400
+// (model retired / not enabled for the key's project). All use the
+// documented REST shape tools:[{google_search:{}}] on v1beta.
+export const GEMINI_SEARCH_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.0-flash",
+  "gemini-flash-latest",
+] as const;
 // Free Flash TTS (3 RPM / 10 RPD). No server TTS code path exists yet
 // (voice input is browser Web Speech); config ready for when it lands.
 export const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
@@ -481,13 +490,13 @@ export type PoolTextResult = {
   attempts: number;
 };
 
-async function poolFetch(url: string, init: RequestInit, deadline: number): Promise<Response> {
+async function poolFetch(url: string, init: RequestInit, deadline: number, followRedirects = false): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(url, {
       ...init,
       cache: "no-store",
-      redirect: "error",
+      redirect: followRedirects ? "follow" : "error",
       signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
     });
   } catch {
@@ -688,34 +697,42 @@ async function geminiNativeGenerate(
  * search did not run; never present it as grounded.
  */
 export async function generateSearchViaGemini(options: PoolDispatchOptions): Promise<PoolTextResult> {
-  try {
-    const result = await geminiNativeGenerate(options, "search", GEMINI_SEARCH_MODEL, {
-      contents: [{ role: "user", parts: [{ text: options.input }] }],
-      tools: [{ google_search: {} }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
-    }, 1_000_000);
-    return {
-      text: parseGeminiSearchResponse(result.value),
-      entry: providerPoolEntry(result.provider, GEMINI_SEARCH_MODEL),
-      maskedKeyId: result.maskedKeyId,
-      attempts: result.attempts,
-    };
-  } catch (error) {
-    if (error instanceof ProviderFailure && error.category === "consent") throw error;
-    const status = error instanceof PoolHttpError ? error.status : null;
-    const fallback = await generateChatViaPool({
-      ...options,
-      onlyProviders: new Set<PoolProviderId>(["groq", "cerebras", "sambanova", "openrouter"]),
-      systemPrompt: "You are Nexus Gateway. Live web search is unavailable for this request. "
-        + "Answer from your own knowledge, say clearly that you could not browse and the "
-        + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.",
-    });
-    return {
-      ...fallback,
-      text: `Live web search unavailable${status ? ` (Gemini grounding HTTP ${status})` : ""}; `
-        + `answering from model knowledge instead, which may be outdated.\n\n${fallback.text}`,
-    };
+  let lastError: unknown = null;
+  for (const model of GEMINI_SEARCH_MODELS) {
+    try {
+      const result = await geminiNativeGenerate(options, "search", model, {
+        contents: [{ role: "user", parts: [{ text: options.input }] }],
+        tools: [{ google_search: {} }],
+        generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+      }, 1_000_000);
+      return {
+        text: parseGeminiSearchResponse(result.value),
+        entry: providerPoolEntry(result.provider, model),
+        maskedKeyId: result.maskedKeyId,
+        attempts: result.attempts,
+      };
+    } catch (error) {
+      if (error instanceof ProviderFailure && error.category === "consent") throw error;
+      lastError = error;
+      const status = error instanceof PoolHttpError ? error.status : null;
+      // Only a missing/unsupported model is worth retrying on the next
+      // documented ID; quota/auth failures would fail identically.
+      if (status !== 404 && status !== 400) break;
+    }
   }
+  const status = lastError instanceof PoolHttpError ? lastError.status : null;
+  const fallback = await generateChatViaPool({
+    ...options,
+    onlyProviders: new Set<PoolProviderId>(["groq", "cerebras", "sambanova", "openrouter"]),
+    systemPrompt: "You are Nexus Gateway. Live web search is unavailable for this request. "
+      + "Answer from your own knowledge, say clearly that you could not browse and the "
+      + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.",
+  });
+  return {
+    ...fallback,
+    text: `Live web search unavailable${status ? ` (Gemini grounding HTTP ${status})` : ""}; `
+      + `answering from model knowledge instead, which may be outdated.\n\n${fallback.text}`,
+  };
 }
 
 export type PoolImageResult = {
@@ -742,10 +759,17 @@ export async function generateImageViaGemini(options: PoolDispatchOptions): Prom
   };
 }
 
-export function pollinationsImageUrl(prompt: string): string {
+export function pollinationsImageUrl(prompt: string, model: string = POLLINATIONS_IMAGE_MODEL): string {
   const seed = createHash("sha256").update(prompt).digest("hex").slice(0, 8);
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
-    + `?model=${POLLINATIONS_IMAGE_MODEL}&width=1024&height=1024&nologo=true&seed=${parseInt(seed, 16) % 1_000_000}`;
+    + `?model=${model}&width=1024&height=1024&nologo=true&private=true&referrer=nexusgateway.vercel.app&seed=${parseInt(seed, 16) % 1_000_000}`;
+}
+
+function sniffImageMime(bytes: Buffer): string | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes.length >= 4 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes.length >= 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") return "image/webp";
+  return null;
 }
 
 export function pollinationsEntry(): ModelProfile {
@@ -768,22 +792,30 @@ export function pollinationsEntry(): ModelProfile {
 export async function generateImageViaPool(options: PoolDispatchOptions): Promise<PoolImageResult> {
   await options.beforeDispatch();
   options.onDispatch();
-  try {
-    const response = await poolFetch(pollinationsImageUrl(options.input), { method: "GET" }, options.deadline);
-    const mimeType = (response.headers.get("content-type") ?? "").split(";")[0].trim();
-    if (!/^image\/(png|jpeg|webp)$/.test(mimeType)) throw new ProviderFailure("format");
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (!bytes.length || bytes.length > 3_000_000) throw new ProviderFailure("format");
-    return {
-      image: { mimeType, dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}` },
-      caption: "Generated image (Pollinations Flux, free)",
-      entry: pollinationsEntry(),
-      maskedKeyId: "pollinations-free",
-      attempts: 1,
-    };
-  } catch (error) {
-    if (error instanceof ProviderFailure && error.category === "consent") throw error;
-    if (!geminiConfigured()) throw error;
-    return generateImageViaGemini(options);
+  let lastError: unknown = null;
+  for (const model of [POLLINATIONS_IMAGE_MODEL, "turbo"]) {
+    try {
+      const url = pollinationsImageUrl(options.input, model);
+      // Pollinations answers with a redirect to the generated file, so
+      // redirects must be followed here (poolFetch defaults to error).
+      const response = await poolFetch(url, { method: "GET", headers: { Accept: "image/*" } }, options.deadline, true);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (!bytes.length || bytes.length > 3_000_000) throw new ProviderFailure("format");
+      const declared = (response.headers.get("content-type") ?? "").split(";")[0].trim();
+      const mimeType = sniffImageMime(bytes) ?? (/^image\/(png|jpeg|webp)$/.test(declared) ? declared : null);
+      if (!mimeType) throw new ProviderFailure("format");
+      return {
+        image: { mimeType, dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}` },
+        caption: `Generated image (Pollinations ${model}, free)`,
+        entry: pollinationsEntry(),
+        maskedKeyId: "pollinations-free",
+        attempts: model === POLLINATIONS_IMAGE_MODEL ? 1 : 2,
+      };
+    } catch (error) {
+      if (error instanceof ProviderFailure && error.category === "consent") throw error;
+      lastError = error;
+    }
   }
+  if (!geminiConfigured()) throw lastError;
+  return generateImageViaGemini(options);
 }

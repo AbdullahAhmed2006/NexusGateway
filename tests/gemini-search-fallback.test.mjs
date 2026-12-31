@@ -14,7 +14,7 @@ test("search grounding 404 falls back to Groq/OpenRouter with honest notice", as
   const original = globalThis.fetch;
   globalThis.fetch = async (url) => {
     urls.push(String(url));
-    if (String(url).includes("generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")) {
+    if (String(url).includes("generativelanguage.googleapis.com/v1beta/models/")) {
       return new Response(JSON.stringify({ error: { status: "NOT_FOUND", message: "model not found" } }), { status: 404, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({ choices: [{ message: { content: "Fallback answer." } }] }), { status: 200, headers: { "content-type": "application/json" } });
@@ -35,4 +35,35 @@ test("image 429 explains free-tier quota 0, not transient rate limit", () => {
   const f = describePoolStepError(new PoolHttpError(429, undefined, "RESOURCE_EXHAUSTED: limit: 0"), "media");
   assert.match(f.summary, /image generation quota unavailable/);
   assert.match(f.summary, /billing/);
+});
+
+test("search grounding 404 on 2.5-flash retries next documented model and returns sources", async () => {
+  const bodies = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("models/gemini-2.5-flash:generateContent")) {
+      return new Response(JSON.stringify({ error: { status: "NOT_FOUND", message: "not found" } }), { status: 404, headers: { "content-type": "application/json" } });
+    }
+    if (u.includes("models/gemini-2.5-flash-lite:generateContent")) {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({
+        candidates: [{
+          content: { parts: [{ text: "Grounded answer." }] },
+          groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/news", title: "News" } }] },
+        }],
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    throw new Error(`unexpected fetch ${u}`);
+  };
+  try {
+    const result = await generateSearchViaGemini({
+      userId: "u2", input: "latest?", deadline: Date.now() + 10000,
+      maxAttempts: 3, onDispatch: () => {}, beforeDispatch: async () => {},
+    });
+    assert.match(result.text, /Grounded answer\./);
+    assert.match(result.text, /Sources:/);
+    assert.equal(result.entry.model, "gemini-2.5-flash-lite");
+    assert.deepEqual(bodies[0].tools, [{ google_search: {} }]);
+  } finally { globalThis.fetch = original; }
 });
