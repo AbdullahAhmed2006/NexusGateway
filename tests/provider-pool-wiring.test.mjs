@@ -15,6 +15,6 @@ test("IR-03 without keys the pool is inert and consent binding is unchanged", ()
   assert.equal(providers.hasConfiguredModel(false), false);
   assert.equal(providers.remoteProviderKey(), null);
   const poolEntries = providers.getModelRegistry().filter((entry) => entry.id.startsWith("pool-"));
-  assert.deepEqual(poolEntries.map((entry) => entry.id), ["pool-gemini", "pool-groq", "pool-openrouter"]);
+  assert.deepEqual(poolEntries.map((entry) => entry.id), ["pool-gemini", "pool-groq", "pool-cerebras", "pool-sambanova", "pool-openrouter"]);
   assert.ok(poolEntries.every((entry) => entry.environment === "external" && !entry.active && entry.status === "unconfigured"));
 });
