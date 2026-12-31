@@ -446,7 +446,14 @@ export async function generateCodeViaPool(options: {
 // ---------------------------------------------------------------------------
 
 export const GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image";
+// Search grounding is free (1500 RPD) only on Gemini 2.5 group; Gemini 3+
+// grounding quota is 0 on free tier (verified AI Studio rate limits
+// 2026-12-31), so search stays on 2.5-flash while chat uses Flash Lite.
 export const GEMINI_SEARCH_MODEL = "gemini-2.5-flash";
+// Free Flash TTS (3 RPM / 10 RPD). No server TTS code path exists yet
+// (voice input is browser Web Speech); config ready for when it lands.
+export const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+export const POLLINATIONS_IMAGE_MODEL = "flux";
 
 export const chatSystemPrompt = [
   "You are Nexus Gateway, a helpful AI assistant inside the Nexus Gateway workspace.",
@@ -698,7 +705,7 @@ export async function generateSearchViaGemini(options: PoolDispatchOptions): Pro
     const status = error instanceof PoolHttpError ? error.status : null;
     const fallback = await generateChatViaPool({
       ...options,
-      onlyProviders: new Set<PoolProviderId>(["groq", "openrouter"]),
+      onlyProviders: new Set<PoolProviderId>(["groq", "cerebras", "sambanova", "openrouter"]),
       systemPrompt: "You are Nexus Gateway. Live web search is unavailable for this request. "
         + "Answer from your own knowledge, say clearly that you could not browse and the "
         + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.",
@@ -733,4 +740,50 @@ export async function generateImageViaGemini(options: PoolDispatchOptions): Prom
     maskedKeyId: result.maskedKeyId,
     attempts: result.attempts,
   };
+}
+
+export function pollinationsImageUrl(prompt: string): string {
+  const seed = createHash("sha256").update(prompt).digest("hex").slice(0, 8);
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
+    + `?model=${POLLINATIONS_IMAGE_MODEL}&width=1024&height=1024&nologo=true&seed=${parseInt(seed, 16) % 1_000_000}`;
+}
+
+export function pollinationsEntry(): ModelProfile {
+  return {
+    id: "pollinations-flux", version: registryVersion, provider: "Pollinations",
+    model: `Flux (${POLLINATIONS_IMAGE_MODEL})`, intents: ["media"], status: "active",
+    environment: "external", active: true, inputCharacters, dailyCallLimit: modelCallsPerDay,
+    outputProtocol: "Free image generation (no API key)", billing: "Free tier, no key",
+    reviewedAt: "2026-12-31", kind: "model",
+  };
+}
+
+/**
+ * Free image generation: Pollinations Flux first (no key, no quota-0
+ * problem like Nano Banana on free tier), Gemini Nano Banana as
+ * fallback when Pollinations fails and Gemini keys are configured
+ * (works once billing is enabled). Consent re-checked before dispatch;
+ * trace entry names the provider that actually generated the image.
+ */
+export async function generateImageViaPool(options: PoolDispatchOptions): Promise<PoolImageResult> {
+  await options.beforeDispatch();
+  options.onDispatch();
+  try {
+    const response = await poolFetch(pollinationsImageUrl(options.input), { method: "GET" }, options.deadline);
+    const mimeType = (response.headers.get("content-type") ?? "").split(";")[0].trim();
+    if (!/^image\/(png|jpeg|webp)$/.test(mimeType)) throw new ProviderFailure("format");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 3_000_000) throw new ProviderFailure("format");
+    return {
+      image: { mimeType, dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}` },
+      caption: "Generated image (Pollinations Flux, free)",
+      entry: pollinationsEntry(),
+      maskedKeyId: "pollinations-free",
+      attempts: 1,
+    };
+  } catch (error) {
+    if (error instanceof ProviderFailure && error.category === "consent") throw error;
+    if (!geminiConfigured()) throw error;
+    return generateImageViaGemini(options);
+  }
 }
