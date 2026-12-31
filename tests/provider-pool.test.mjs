@@ -28,6 +28,8 @@ test("IR-03 registry covers Gemini, Groq and OpenRouter env key lists", () => {
     [
       ["gemini", "NEXUS_GEMINI_KEYS"],
       ["groq", "NEXUS_GROQ_KEYS"],
+      ["cerebras", "NEXUS_CEREBRAS_KEYS"],
+      ["sambanova", "NEXUS_SAMBANOVA_KEYS"],
       ["openrouter", "NEXUS_OPENROUTER_KEYS"],
     ],
   );
@@ -36,7 +38,7 @@ test("IR-03 registry covers Gemini, Groq and OpenRouter env key lists", () => {
     assert.ok(entry.capabilities.includes("code"));
     assert.ok(entry.contextLimit > 0 && entry.defaultRpm > 0 && entry.defaultRpd > 0);
   }
-  assert.deepEqual(providerRegistry.map((e) => e.model), ["gemini-2.5-flash", "llama-3.3-70b-versatile", "openrouter/free"]);
+  assert.deepEqual(providerRegistry.map((e) => e.model), ["gemini-3.5-flash-lite", "llama-3.3-70b-versatile", "llama-3.3-70b", "Meta-Llama-3.3-70B-Instruct", "openrouter/free"]);
   assert.deepEqual(parseKeyList(" a, b ,,a, c "), ["a", "b", "c"]);
   assert.deepEqual(parseKeyList(undefined), []);
   assert.deepEqual(parseKeyList(""), []);

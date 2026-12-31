@@ -3,7 +3,9 @@ import { createHash, scryptSync } from "node:crypto";
 // IR-03: multi-provider key pool and routing.
 //
 // Keys come only from comma-separated server environment lists
-// (NEXUS_GEMINI_KEYS, NEXUS_GROQ_KEYS, NEXUS_OPENROUTER_KEYS). Key values
+// (NEXUS_GEMINI_KEYS, NEXUS_GROQ_KEYS, NEXUS_CEREBRAS_KEYS,
+// NEXUS_SAMBANOVA_KEYS, NEXUS_OPENROUTER_KEYS) — comma-separated lists,
+// so multiple keys per provider rotate automatically on 429/cooldown. Key values
 // are held in memory for dispatch and are never logged, metered, or
 // exposed in snapshots: every external surface uses a masked key id
 // (provider + position + short hash). With no keys configured the pool
@@ -13,14 +15,14 @@ import { createHash, scryptSync } from "node:crypto";
 // therefore per server instance. That is the documented Sprint 1-3
 // scope; a shared store (e.g. Redis) is the multi-instance follow-up.
 
-export type PoolProviderId = "gemini" | "groq" | "openrouter";
+export type PoolProviderId = "gemini" | "groq" | "cerebras" | "sambanova" | "openrouter";
 export type PoolCapability = "code" | "chat" | "document" | "image" | "search";
 export type PoolCostTier = "free-tier" | "paid";
 
 export type ProviderRegistryEntry = {
   id: PoolProviderId;
   displayName: string;
-  envVar: "NEXUS_GEMINI_KEYS" | "NEXUS_GROQ_KEYS" | "NEXUS_OPENROUTER_KEYS";
+  envVar: "NEXUS_GEMINI_KEYS" | "NEXUS_GROQ_KEYS" | "NEXUS_CEREBRAS_KEYS" | "NEXUS_SAMBANOVA_KEYS" | "NEXUS_OPENROUTER_KEYS";
   model: string;
   /** OpenAI-compatible chat-completions base URL. */
   baseUrl: string;
@@ -38,7 +40,7 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     id: "gemini",
     displayName: "Gemini",
     envVar: "NEXUS_GEMINI_KEYS",
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     // Gemini is the primary provider: chat, coding, image generation
     // and grounded search all start here; Groq/OpenRouter are fallback.
@@ -46,7 +48,7 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     costTier: "free-tier",
     contextLimit: 1_000_000,
     defaultRpm: 15,
-    defaultRpd: 1500,
+    defaultRpd: 500,
     defaultMaxInFlight: 2,
   },
   {
@@ -60,6 +62,32 @@ export const providerRegistry: readonly ProviderRegistryEntry[] = [
     contextLimit: 131_072,
     defaultRpm: 30,
     defaultRpd: 1000,
+    defaultMaxInFlight: 2,
+  },
+  {
+    id: "cerebras",
+    displayName: "Cerebras",
+    envVar: "NEXUS_CEREBRAS_KEYS",
+    model: "llama-3.3-70b",
+    baseUrl: "https://api.cerebras.ai/v1",
+    capabilities: ["code", "chat"],
+    costTier: "free-tier",
+    contextLimit: 131_072,
+    defaultRpm: 30,
+    defaultRpd: 1000,
+    defaultMaxInFlight: 2,
+  },
+  {
+    id: "sambanova",
+    displayName: "SambaNova",
+    envVar: "NEXUS_SAMBANOVA_KEYS",
+    model: "Meta-Llama-3.3-70B-Instruct",
+    baseUrl: "https://api.sambanova.ai/v1",
+    capabilities: ["code", "chat"],
+    costTier: "free-tier",
+    contextLimit: 131_072,
+    defaultRpm: 20,
+    defaultRpd: 200,
     defaultMaxInFlight: 2,
   },
   {
@@ -114,10 +142,13 @@ export function maskedKeyId(provider: PoolProviderId, key: string, index: number
 export class PoolHttpError extends Error {
   readonly status: number;
   readonly retryAfterMs?: number;
-  constructor(status: number, retryAfterMs?: number) {
+  /** Sanitised provider error detail (never a key); e.g. quota limit 0. */
+  readonly providerDetail?: string;
+  constructor(status: number, retryAfterMs?: number, providerDetail?: string) {
     super(status === 0 ? "Provider request failed before a response." : `Provider returned HTTP ${status}.`);
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.providerDetail = providerDetail;
   }
 }
 
@@ -266,12 +297,14 @@ export type AcquireRequest = {
   excludeMaskedKeyIds?: ReadonlySet<string>;
   /** Soft exclusion: preferred for 5xx provider fallback, relaxed if no alternative. */
   avoidProviders?: ReadonlySet<PoolProviderId>;
+  onlyProviders?: ReadonlySet<PoolProviderId>;
   timeoutMs?: number;
 };
 
 export type ExecuteRequest = {
   userId: string;
   capability?: PoolCapability;
+  onlyProviders?: ReadonlySet<PoolProviderId>;
   maxAttempts?: number;
   queueTimeoutMs?: number;
 };
@@ -453,6 +486,7 @@ export class ProviderPool {
 
   private eligible(key: KeyState, request: AcquireRequest, now: number): boolean {
     if (request.capability && !key.entry.capabilities.includes(request.capability)) return false;
+    if (request.onlyProviders && !request.onlyProviders.has(key.entry.id)) return false;
     if (request.excludeMaskedKeyIds?.has(key.maskedKeyId)) return false;
     this.prune(key, now);
     return key.cooldownUntil <= now
@@ -494,6 +528,7 @@ export class ProviderPool {
     let earliest: number | null = null;
     for (const key of this.keys) {
       if (request.capability && !key.entry.capabilities.includes(request.capability)) continue;
+      if (request.onlyProviders && !request.onlyProviders.has(key.entry.id)) continue;
       if (request.excludeMaskedKeyIds?.has(key.maskedKeyId)) continue;
       this.prune(key, now);
       let freeAt = now;
@@ -688,7 +723,8 @@ export class ProviderPool {
       }
     }
     const capable = this.keys.filter(
-      (key) => !request.capability || key.entry.capabilities.includes(request.capability),
+      (key) => (!request.capability || key.entry.capabilities.includes(request.capability))
+        && (!request.onlyProviders || request.onlyProviders.has(key.entry.id)),
     );
     if (!capable.length) throw new PoolUnavailableError("No configured provider supports this capability.");
     const maxAttempts = Math.max(1, Math.min(request.maxAttempts ?? 3, capable.length));
@@ -702,6 +738,7 @@ export class ProviderPool {
         lease = await this.acquire({
           userId: request.userId,
           capability: request.capability,
+          onlyProviders: request.onlyProviders,
           excludeMaskedKeyIds: tried,
           avoidProviders: failedProviders,
           timeoutMs: request.queueTimeoutMs,

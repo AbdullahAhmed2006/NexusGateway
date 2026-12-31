@@ -22,7 +22,7 @@ const allProvidersEnv = {
 
 test("Gemini registry entry covers chat, code, image and search", () => {
   const gemini = providerRegistry.find((entry) => entry.id === "gemini");
-  assert.equal(gemini.model, "gemini-2.5-flash");
+  assert.equal(gemini.model, "gemini-3.5-flash-lite");
   for (const capability of ["chat", "code", "image", "search"]) {
     assert.ok(gemini.capabilities.includes(capability), capability);
   }

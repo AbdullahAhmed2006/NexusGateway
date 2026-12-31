@@ -446,7 +446,14 @@ export async function generateCodeViaPool(options: {
 // ---------------------------------------------------------------------------
 
 export const GEMINI_IMAGE_MODEL = "gemini-2.5-flash-image";
+// Search grounding is free (1500 RPD) only on Gemini 2.5 group; Gemini 3+
+// grounding quota is 0 on free tier (verified AI Studio rate limits
+// 2026-12-31), so search stays on 2.5-flash while chat uses Flash Lite.
 export const GEMINI_SEARCH_MODEL = "gemini-2.5-flash";
+// Free Flash TTS (3 RPM / 10 RPD). No server TTS code path exists yet
+// (voice input is browser Web Speech); config ready for when it lands.
+export const GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
+export const POLLINATIONS_IMAGE_MODEL = "flux";
 
 export const chatSystemPrompt = [
   "You are Nexus Gateway, a helpful AI assistant inside the Nexus Gateway workspace.",
@@ -463,6 +470,8 @@ export type PoolDispatchOptions = {
   maxAttempts: number;
   onDispatch: () => void;
   beforeDispatch: () => Promise<void>;
+  onlyProviders?: ReadonlySet<PoolProviderId>;
+  systemPrompt?: string;
 };
 
 export type PoolTextResult = {
@@ -487,8 +496,18 @@ async function poolFetch(url: string, init: RequestInit, deadline: number): Prom
   }
   if (!response.ok) {
     const retryAfter = retryAfterMs(response);
-    await response.body?.cancel().catch(() => null);
-    throw new PoolHttpError(response.status, retryAfter);
+    // Capture a sanitised provider detail (status/message, capped) so
+    // quota-0 / model-unavailable failures are diagnosable. Never log
+    // or return keys; Google error bodies do not contain them.
+    let detail: string | undefined;
+    try {
+      const body = await response.text();
+      const parsed = JSON.parse(body) as { error?: { status?: unknown; message?: unknown } };
+      const msg = typeof parsed.error?.message === "string" ? parsed.error.message : "";
+      const status = typeof parsed.error?.status === "string" ? parsed.error.status : "";
+      detail = [status, msg].filter(Boolean).join(": ").slice(0, 300) || undefined;
+    } catch { /* detail is best-effort */ }
+    throw new PoolHttpError(response.status, retryAfter, detail);
   }
   return response;
 }
@@ -514,12 +533,13 @@ async function readJsonCapped(response: Response, capBytes: number): Promise<unk
   }
 }
 
-function poolExecuteOptions(options: PoolDispatchOptions, capability: "chat" | "search" | "image") {
+function poolExecuteOptions(options: PoolDispatchOptions, capability: "chat" | "search" | "image", onlyProviders?: ReadonlySet<PoolProviderId>) {
   const remaining = options.deadline - Date.now();
   if (remaining <= 0) throw new ProviderFailure("timed-out");
   return {
     userId: options.userId,
     capability,
+    onlyProviders: onlyProviders ?? options.onlyProviders,
     maxAttempts: options.maxAttempts,
     queueTimeoutMs: Math.max(0, Math.min(15_000, remaining - 1_000)),
   };
@@ -539,7 +559,7 @@ export async function generateChatViaPool(options: PoolDispatchOptions): Promise
         temperature: 0.4,
         max_tokens: 2048,
         messages: [
-          { role: "system", content: chatSystemPrompt },
+          { role: "system", content: options.systemPrompt ?? chatSystemPrompt },
           { role: "user", content: input },
         ],
       }),
@@ -658,19 +678,44 @@ async function geminiNativeGenerate(
   });
 }
 
-/** Web research via Gemini Google Search grounding. Never faked. */
+/**
+ * Web research via Gemini Google Search grounding (gemini-2.5-flash,
+ * v1beta generateContent, tools:[{google_search:{}}] — the documented
+ * REST shape). Live 2026-12-31 this returned HTTP 404 while plain
+ * Gemini chat worked, i.e. grounding is unavailable for this
+ * key/project/tier, not a model-name typo. On any grounding failure
+ * fall back to Groq/OpenRouter text with an honest notice that live
+ * search did not run; never present it as grounded.
+ */
 export async function generateSearchViaGemini(options: PoolDispatchOptions): Promise<PoolTextResult> {
-  const result = await geminiNativeGenerate(options, "search", GEMINI_SEARCH_MODEL, {
-    contents: [{ role: "user", parts: [{ text: options.input }] }],
-    tools: [{ google_search: {} }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
-  }, 1_000_000);
-  return {
-    text: parseGeminiSearchResponse(result.value),
-    entry: providerPoolEntry(result.provider, GEMINI_SEARCH_MODEL),
-    maskedKeyId: result.maskedKeyId,
-    attempts: result.attempts,
-  };
+  try {
+    const result = await geminiNativeGenerate(options, "search", GEMINI_SEARCH_MODEL, {
+      contents: [{ role: "user", parts: [{ text: options.input }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+    }, 1_000_000);
+    return {
+      text: parseGeminiSearchResponse(result.value),
+      entry: providerPoolEntry(result.provider, GEMINI_SEARCH_MODEL),
+      maskedKeyId: result.maskedKeyId,
+      attempts: result.attempts,
+    };
+  } catch (error) {
+    if (error instanceof ProviderFailure && error.category === "consent") throw error;
+    const status = error instanceof PoolHttpError ? error.status : null;
+    const fallback = await generateChatViaPool({
+      ...options,
+      onlyProviders: new Set<PoolProviderId>(["groq", "cerebras", "sambanova", "openrouter"]),
+      systemPrompt: "You are Nexus Gateway. Live web search is unavailable for this request. "
+        + "Answer from your own knowledge, say clearly that you could not browse and the "
+        + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.",
+    });
+    return {
+      ...fallback,
+      text: `Live web search unavailable${status ? ` (Gemini grounding HTTP ${status})` : ""}; `
+        + `answering from model knowledge instead, which may be outdated.\n\n${fallback.text}`,
+    };
+  }
 }
 
 export type PoolImageResult = {
@@ -695,4 +740,50 @@ export async function generateImageViaGemini(options: PoolDispatchOptions): Prom
     maskedKeyId: result.maskedKeyId,
     attempts: result.attempts,
   };
+}
+
+export function pollinationsImageUrl(prompt: string): string {
+  const seed = createHash("sha256").update(prompt).digest("hex").slice(0, 8);
+  return `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt.slice(0, 1000))}`
+    + `?model=${POLLINATIONS_IMAGE_MODEL}&width=1024&height=1024&nologo=true&seed=${parseInt(seed, 16) % 1_000_000}`;
+}
+
+export function pollinationsEntry(): ModelProfile {
+  return {
+    id: "pollinations-flux", version: registryVersion, provider: "Pollinations",
+    model: `Flux (${POLLINATIONS_IMAGE_MODEL})`, intents: ["media"], status: "active",
+    environment: "external", active: true, inputCharacters, dailyCallLimit: modelCallsPerDay,
+    outputProtocol: "Free image generation (no API key)", billing: "Free tier, no key",
+    reviewedAt: "2026-12-31", kind: "model",
+  };
+}
+
+/**
+ * Free image generation: Pollinations Flux first (no key, no quota-0
+ * problem like Nano Banana on free tier), Gemini Nano Banana as
+ * fallback when Pollinations fails and Gemini keys are configured
+ * (works once billing is enabled). Consent re-checked before dispatch;
+ * trace entry names the provider that actually generated the image.
+ */
+export async function generateImageViaPool(options: PoolDispatchOptions): Promise<PoolImageResult> {
+  await options.beforeDispatch();
+  options.onDispatch();
+  try {
+    const response = await poolFetch(pollinationsImageUrl(options.input), { method: "GET" }, options.deadline);
+    const mimeType = (response.headers.get("content-type") ?? "").split(";")[0].trim();
+    if (!/^image\/(png|jpeg|webp)$/.test(mimeType)) throw new ProviderFailure("format");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > 3_000_000) throw new ProviderFailure("format");
+    return {
+      image: { mimeType, dataUrl: `data:${mimeType};base64,${bytes.toString("base64")}` },
+      caption: "Generated image (Pollinations Flux, free)",
+      entry: pollinationsEntry(),
+      maskedKeyId: "pollinations-free",
+      attempts: 1,
+    };
+  } catch (error) {
+    if (error instanceof ProviderFailure && error.category === "consent") throw error;
+    if (!geminiConfigured()) throw error;
+    return generateImageViaGemini(options);
+  }
 }
