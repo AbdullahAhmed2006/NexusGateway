@@ -240,6 +240,7 @@ export function LoginView({ mode, onSignedIn, onHelp, notice }: {
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-[#a3a3a3] sm:px-8">
           <span className="flex items-center gap-2 text-white"><Logo size={20} /> Nexus Gateway</span>
           <span>Chat, code, documents, search and images — one workspace.</span>
+          <a className="underline-offset-4 hover:text-white hover:underline" href="/privacy">Privacy Policy</a>
         </div>
       </footer>
     </div>
