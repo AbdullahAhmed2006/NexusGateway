@@ -500,7 +500,9 @@ async function producePoolStep(
       result: { taskId: task.id, intent: task.intent, kind: "notice", summary: generated.text },
       status: "complete",
       detail: task.intent === "search"
-        ? `Grounded web answer from Gemini Google Search (key ${generated.maskedKeyId})`
+        ? (generated.entry.provider === "Gemini"
+          ? `Grounded web answer from Gemini Google Search (key ${generated.maskedKeyId})`
+          : `Search fallback: live grounding unavailable, ${generated.entry.provider} answered from model knowledge (key ${generated.maskedKeyId})`)
         : `Answer returned by ${generated.entry.provider} via the provider pool (key ${generated.maskedKeyId})`,
     };
   } catch (error) {

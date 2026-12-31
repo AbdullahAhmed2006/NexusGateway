@@ -114,10 +114,13 @@ export function maskedKeyId(provider: PoolProviderId, key: string, index: number
 export class PoolHttpError extends Error {
   readonly status: number;
   readonly retryAfterMs?: number;
-  constructor(status: number, retryAfterMs?: number) {
+  /** Sanitised provider error detail (never a key); e.g. quota limit 0. */
+  readonly providerDetail?: string;
+  constructor(status: number, retryAfterMs?: number, providerDetail?: string) {
     super(status === 0 ? "Provider request failed before a response." : `Provider returned HTTP ${status}.`);
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.providerDetail = providerDetail;
   }
 }
 
@@ -266,12 +269,14 @@ export type AcquireRequest = {
   excludeMaskedKeyIds?: ReadonlySet<string>;
   /** Soft exclusion: preferred for 5xx provider fallback, relaxed if no alternative. */
   avoidProviders?: ReadonlySet<PoolProviderId>;
+  onlyProviders?: ReadonlySet<PoolProviderId>;
   timeoutMs?: number;
 };
 
 export type ExecuteRequest = {
   userId: string;
   capability?: PoolCapability;
+  onlyProviders?: ReadonlySet<PoolProviderId>;
   maxAttempts?: number;
   queueTimeoutMs?: number;
 };
@@ -453,6 +458,7 @@ export class ProviderPool {
 
   private eligible(key: KeyState, request: AcquireRequest, now: number): boolean {
     if (request.capability && !key.entry.capabilities.includes(request.capability)) return false;
+    if (request.onlyProviders && !request.onlyProviders.has(key.entry.id)) return false;
     if (request.excludeMaskedKeyIds?.has(key.maskedKeyId)) return false;
     this.prune(key, now);
     return key.cooldownUntil <= now
@@ -494,6 +500,7 @@ export class ProviderPool {
     let earliest: number | null = null;
     for (const key of this.keys) {
       if (request.capability && !key.entry.capabilities.includes(request.capability)) continue;
+      if (request.onlyProviders && !request.onlyProviders.has(key.entry.id)) continue;
       if (request.excludeMaskedKeyIds?.has(key.maskedKeyId)) continue;
       this.prune(key, now);
       let freeAt = now;
@@ -688,7 +695,8 @@ export class ProviderPool {
       }
     }
     const capable = this.keys.filter(
-      (key) => !request.capability || key.entry.capabilities.includes(request.capability),
+      (key) => (!request.capability || key.entry.capabilities.includes(request.capability))
+        && (!request.onlyProviders || request.onlyProviders.has(key.entry.id)),
     );
     if (!capable.length) throw new PoolUnavailableError("No configured provider supports this capability.");
     const maxAttempts = Math.max(1, Math.min(request.maxAttempts ?? 3, capable.length));
@@ -702,6 +710,7 @@ export class ProviderPool {
         lease = await this.acquire({
           userId: request.userId,
           capability: request.capability,
+          onlyProviders: request.onlyProviders,
           excludeMaskedKeyIds: tried,
           avoidProviders: failedProviders,
           timeoutMs: request.queueTimeoutMs,
