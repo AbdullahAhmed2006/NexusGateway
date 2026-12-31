@@ -463,6 +463,8 @@ export type PoolDispatchOptions = {
   maxAttempts: number;
   onDispatch: () => void;
   beforeDispatch: () => Promise<void>;
+  onlyProviders?: ReadonlySet<PoolProviderId>;
+  systemPrompt?: string;
 };
 
 export type PoolTextResult = {
@@ -487,8 +489,18 @@ async function poolFetch(url: string, init: RequestInit, deadline: number): Prom
   }
   if (!response.ok) {
     const retryAfter = retryAfterMs(response);
-    await response.body?.cancel().catch(() => null);
-    throw new PoolHttpError(response.status, retryAfter);
+    // Capture a sanitised provider detail (status/message, capped) so
+    // quota-0 / model-unavailable failures are diagnosable. Never log
+    // or return keys; Google error bodies do not contain them.
+    let detail: string | undefined;
+    try {
+      const body = await response.text();
+      const parsed = JSON.parse(body) as { error?: { status?: unknown; message?: unknown } };
+      const msg = typeof parsed.error?.message === "string" ? parsed.error.message : "";
+      const status = typeof parsed.error?.status === "string" ? parsed.error.status : "";
+      detail = [status, msg].filter(Boolean).join(": ").slice(0, 300) || undefined;
+    } catch { /* detail is best-effort */ }
+    throw new PoolHttpError(response.status, retryAfter, detail);
   }
   return response;
 }
@@ -514,12 +526,13 @@ async function readJsonCapped(response: Response, capBytes: number): Promise<unk
   }
 }
 
-function poolExecuteOptions(options: PoolDispatchOptions, capability: "chat" | "search" | "image") {
+function poolExecuteOptions(options: PoolDispatchOptions, capability: "chat" | "search" | "image", onlyProviders?: ReadonlySet<PoolProviderId>) {
   const remaining = options.deadline - Date.now();
   if (remaining <= 0) throw new ProviderFailure("timed-out");
   return {
     userId: options.userId,
     capability,
+    onlyProviders: onlyProviders ?? options.onlyProviders,
     maxAttempts: options.maxAttempts,
     queueTimeoutMs: Math.max(0, Math.min(15_000, remaining - 1_000)),
   };
@@ -539,7 +552,7 @@ export async function generateChatViaPool(options: PoolDispatchOptions): Promise
         temperature: 0.4,
         max_tokens: 2048,
         messages: [
-          { role: "system", content: chatSystemPrompt },
+          { role: "system", content: options.systemPrompt ?? chatSystemPrompt },
           { role: "user", content: input },
         ],
       }),
@@ -658,19 +671,44 @@ async function geminiNativeGenerate(
   });
 }
 
-/** Web research via Gemini Google Search grounding. Never faked. */
+/**
+ * Web research via Gemini Google Search grounding (gemini-2.5-flash,
+ * v1beta generateContent, tools:[{google_search:{}}] — the documented
+ * REST shape). Live 2026-12-31 this returned HTTP 404 while plain
+ * Gemini chat worked, i.e. grounding is unavailable for this
+ * key/project/tier, not a model-name typo. On any grounding failure
+ * fall back to Groq/OpenRouter text with an honest notice that live
+ * search did not run; never present it as grounded.
+ */
 export async function generateSearchViaGemini(options: PoolDispatchOptions): Promise<PoolTextResult> {
-  const result = await geminiNativeGenerate(options, "search", GEMINI_SEARCH_MODEL, {
-    contents: [{ role: "user", parts: [{ text: options.input }] }],
-    tools: [{ google_search: {} }],
-    generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
-  }, 1_000_000);
-  return {
-    text: parseGeminiSearchResponse(result.value),
-    entry: providerPoolEntry(result.provider, GEMINI_SEARCH_MODEL),
-    maskedKeyId: result.maskedKeyId,
-    attempts: result.attempts,
-  };
+  try {
+    const result = await geminiNativeGenerate(options, "search", GEMINI_SEARCH_MODEL, {
+      contents: [{ role: "user", parts: [{ text: options.input }] }],
+      tools: [{ google_search: {} }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
+    }, 1_000_000);
+    return {
+      text: parseGeminiSearchResponse(result.value),
+      entry: providerPoolEntry(result.provider, GEMINI_SEARCH_MODEL),
+      maskedKeyId: result.maskedKeyId,
+      attempts: result.attempts,
+    };
+  } catch (error) {
+    if (error instanceof ProviderFailure && error.category === "consent") throw error;
+    const status = error instanceof PoolHttpError ? error.status : null;
+    const fallback = await generateChatViaPool({
+      ...options,
+      onlyProviders: new Set<PoolProviderId>(["groq", "openrouter"]),
+      systemPrompt: "You are Nexus Gateway. Live web search is unavailable for this request. "
+        + "Answer from your own knowledge, say clearly that you could not browse and the "
+        + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.",
+    });
+    return {
+      ...fallback,
+      text: `Live web search unavailable${status ? ` (Gemini grounding HTTP ${status})` : ""}; `
+        + `answering from model knowledge instead, which may be outdated.\n\n${fallback.text}`,
+    };
+  }
 }
 
 export type PoolImageResult = {

@@ -52,12 +52,29 @@ export function describePoolStepError(error: unknown, intent: Intent): PoolStepF
     };
   }
   if (error instanceof PoolHttpError) {
+    // Gemini image generation has no free-tier quota (limit 0) on
+    // many projects: a 429 there is not a transient rate limit and
+    // retrying other keys of the same project will not help.
+    if (intent === "media" && (error.status === 429 || error.status === 403)) {
+      const detail = "Gemini image generation quota unavailable for this API key/project "
+        + "(free tier commonly has image limit 0; billing/paid tier required)";
+      return {
+        summary: detail + ". Chat, code and search still work; enable billing on the Gemini "
+          + "API project or try again after quota resets.",
+        detail,
+        status: "failed",
+      };
+    }
+    if (intent === "search" && error.status === 404) {
+      const detail = "Gemini Google Search grounding unavailable for this API key/project (HTTP 404)";
+      return { summary: detail + ".", detail, status: "failed" };
+    }
     const detail = error.status === 429
       ? "Configured model providers are rate limited"
       : `Configured model providers became unavailable (last HTTP ${error.status || "network"})`;
     return {
       summary: detail + ". Edit the prompt to start a new model request.",
-      detail,
+      detail: error.providerDetail ? `${detail}: ${error.providerDetail}` : detail,
       status: "failed",
     };
   }
