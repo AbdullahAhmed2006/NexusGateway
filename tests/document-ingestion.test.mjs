@@ -69,3 +69,49 @@ test("VR-01 extracts FlateDecode compressed PDF text incl hex strings", async ()
   assert.equal(result.ok, true);
   assert.equal(result.kind, "pdf");
 });
+
+test("VR-01 extracts CID hex text via ToUnicode CMap across multiple compressed streams", async () => {
+  const { deflateSync } = await import("node:zlib");
+  // Glyph codes 0001.. map to "NLP Assignment" via bfchar + bfrange.
+  const cmap = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange 3 beginbfchar <0001> <004E> <0002> <004C> <0003> <0050> endbfchar 1 beginbfrange <0010> <0019> <0061> endbfrange endcmap end end";
+  const page1 = "BT /F1 12 Tf <000100020003> Tj T* [(<0010>)] TJ ET";
+  const page2 = "BT /F1 12 Tf [<0001> -300 <0002>] TJ ( plain) Tj ET";
+  const streamObj = (num, dict, body) => {
+    const c = deflateSync(Buffer.from(body, "latin1"));
+    return Buffer.concat([Buffer.from(`\n${num} 0 obj << ${dict} /Length ${c.length} /Filter /FlateDecode >> stream\n`, "latin1"), c, Buffer.from("\nendstream endobj", "latin1")]);
+  };
+  const pdf = Buffer.concat([
+    Buffer.from("%PDF-1.7\n", "latin1"),
+    streamObj(1, "", page1),
+    streamObj(2, "", page2),
+    Buffer.from("\n3 0 obj << /Type /Font /Subtype /Type0 /BaseFont /ABCDEE+Calibri /ToUnicode 4 0 R >> endobj", "latin1"),
+    streamObj(4, "", cmap),
+    Buffer.from("\n5 0 obj << /Type /Page /Resources << /Font << /F1 3 0 R >> >> /Contents [1 0 R 2 0 R] >> endobj\n%%EOF", "latin1"),
+  ]);
+  const text = extractPdfText(new Uint8Array(pdf));
+  assert.match(text, /NLP/);
+  assert.match(text, /N L/);
+  assert.match(text, /plain/);
+  const result = await ingestDocumentFile(new File([pdf], "NLP Assignment 2.pdf"));
+  assert.equal(result.ok, true);
+});
+
+test("VR-01 extracts font/ToUnicode dictionaries hidden in an object stream", async () => {
+  const { deflateSync } = await import("node:zlib");
+  const cmap = "begincmap 2 beginbfchar <0001> <0048> <0002> <0069> endbfchar endcmap";
+  const content = "BT /F9 12 Tf <00010002> Tj ET";
+  const comp = (body) => deflateSync(Buffer.from(body, "latin1"));
+  const c1 = comp(content), c4 = comp(cmap);
+  // ObjStm holds object 3 (font) and object 5 (page resources).
+  const embedded = ["<< /Type /Font /Subtype /Type0 /ToUnicode 4 0 R >>", "<< /Type /Page /Resources << /Font << /F9 3 0 R >> >> >>"];
+  const header = `3 0 5 ${embedded[0].length + 1} `;
+  const objStmBody = header + embedded.join(" ");
+  const c6 = comp(objStmBody);
+  const pdf = Buffer.concat([
+    Buffer.from("%PDF-1.7\n", "latin1"),
+    Buffer.from(`1 0 obj << /Length ${c1.length} /Filter /FlateDecode >> stream\n`, "latin1"), c1, Buffer.from("\nendstream endobj\n", "latin1"),
+    Buffer.from(`4 0 obj << /Length ${c4.length} /Filter /FlateDecode >> stream\n`, "latin1"), c4, Buffer.from("\nendstream endobj\n", "latin1"),
+    Buffer.from(`6 0 obj << /Type /ObjStm /N 2 /First ${header.length} /Length ${c6.length} /Filter /FlateDecode >> stream\n`, "latin1"), c6, Buffer.from("\nendstream endobj\n%%EOF", "latin1"),
+  ]);
+  assert.match(extractPdfText(new Uint8Array(pdf)), /Hi/);
+});

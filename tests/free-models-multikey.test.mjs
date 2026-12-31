@@ -70,3 +70,25 @@ test("Pollinations free image: no key, honest entry", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("Pollinations image follows redirect shape, sniffs JPEG bytes, returns renderable data URL", async () => {
+  const original = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push({ url: String(url), redirect: init.redirect });
+    // Pollinations serves JPEG even when content-type is generic.
+    return new Response(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), {
+      status: 200, headers: { "content-type": "application/octet-stream" },
+    });
+  };
+  try {
+    const result = await generateImageViaPool({
+      userId: "u", input: "futuristic city", deadline: Date.now() + 10_000, maxAttempts: 6,
+      onDispatch: () => {}, beforeDispatch: async () => {},
+    });
+    assert.equal(seen[0].redirect, "follow");
+    assert.match(seen[0].url, /image\.pollinations\.ai\/prompt\/futuristic%20city\?model=flux/);
+    assert.equal(result.image.mimeType, "image/jpeg");
+    assert.match(result.image.dataUrl, /^data:image\/jpeg;base64,/);
+  } finally { globalThis.fetch = original; }
+});
