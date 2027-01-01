@@ -27,7 +27,7 @@ test("search grounding 404 falls back to Groq/OpenRouter with honest notice", as
     assert.match(result.text, /Live web search unavailable \(Gemini grounding HTTP 404\)/);
     assert.match(result.text, /Fallback answer\./);
     assert.notEqual(result.entry.provider, "Gemini");
-    assert.ok(urls.some((u) => u.includes("api.groq.com") || u.includes("openrouter.ai")));
+    assert.ok(urls.some((u) => { const h = new URL(u).hostname; return h === "api.groq.com" || h === "openrouter.ai"; }));
   } finally { globalThis.fetch = original; }
 });
 
