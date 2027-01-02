@@ -7,6 +7,7 @@ import { chooseCodeProvider } from "./provider-selection.ts";
 import {
   InMemoryUserQuota,
   PoolHttpError,
+  PoolQueueTimeoutError,
   ProviderPool,
   providerRegistry,
 } from "./provider-pool.ts";
@@ -362,6 +363,7 @@ export async function generateCodeViaPool(options: {
       capability: "code",
       maxAttempts,
       queueTimeoutMs: Math.max(0, Math.min(15_000, remaining - 1_000)),
+    ignoreCooldown: options.ignoreCooldown,
     },
     async (lease) => {
       await beforeDispatch();
@@ -481,6 +483,7 @@ export type PoolDispatchOptions = {
   beforeDispatch: () => Promise<void>;
   onlyProviders?: ReadonlySet<PoolProviderId>;
   systemPrompt?: string;
+  ignoreCooldown?: boolean;
 };
 
 export type PoolTextResult = {
@@ -551,6 +554,7 @@ function poolExecuteOptions(options: PoolDispatchOptions, capability: "chat" | "
     onlyProviders: onlyProviders ?? options.onlyProviders,
     maxAttempts: options.maxAttempts,
     queueTimeoutMs: Math.max(0, Math.min(15_000, remaining - 1_000)),
+    ignoreCooldown: options.ignoreCooldown,
   };
 }
 
@@ -577,8 +581,14 @@ export async function generateChatViaPool(options: PoolDispatchOptions): Promise
       choices?: { message?: { content?: unknown } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
     };
-    const content = data.choices?.[0]?.message?.content;
-    if (typeof content !== "string" || !content.trim() || content.length > 20_000) {
+    const rawContent = data.choices?.[0]?.message?.content;
+    const content = typeof rawContent === "string" ? rawContent
+      : Array.isArray(rawContent)
+        ? rawContent.map((part) => typeof part === "string" ? part
+          : part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string"
+            ? (part as { text: string }).text : "").join("")
+        : "";
+    if (!content.trim() || content.length > 20_000) {
       throw new ProviderFailure("format");
     }
     return {
@@ -698,9 +708,10 @@ async function geminiNativeGenerate(
  */
 export async function generateSearchViaGemini(options: PoolDispatchOptions): Promise<PoolTextResult> {
   let lastError: unknown = null;
-  for (const model of GEMINI_SEARCH_MODELS) {
+  let lastHttpStatus: number | null = null;
+  for (const [index, model] of GEMINI_SEARCH_MODELS.entries()) {
     try {
-      const result = await geminiNativeGenerate(options, "search", model, {
+      const result = await geminiNativeGenerate({ ...options, ignoreCooldown: index > 0 }, "search", model, {
         contents: [{ role: "user", parts: [{ text: options.input }] }],
         tools: [{ google_search: {} }],
         generationConfig: { temperature: 0.2, maxOutputTokens: 2048 },
@@ -715,19 +726,39 @@ export async function generateSearchViaGemini(options: PoolDispatchOptions): Pro
       if (error instanceof ProviderFailure && error.category === "consent") throw error;
       lastError = error;
       const status = error instanceof PoolHttpError ? error.status : null;
-      // Only a missing/unsupported model is worth retrying on the next
-      // documented ID; quota/auth failures would fail identically.
-      if (status !== 404 && status !== 400) break;
+      if (status) lastHttpStatus = status;
+      // 404/400: model missing/unsupported. 429/403: grounding quota
+      // exhausted for this model/key — the next documented model has
+      // its own quota bucket and the pool rotates keys per attempt,
+      // so try it before giving up on grounded search. A format
+      // failure (empty/unparseable grounding reply) likewise gets
+      // one chance on the next model.
+      const formatFailure = error instanceof ProviderFailure && error.category === "format";
+      if (error instanceof PoolQueueTimeoutError) break;
+      if (!formatFailure && status !== 404 && status !== 400 && status !== 429 && status !== 403) break;
     }
   }
-  const status = lastError instanceof PoolHttpError ? lastError.status : null;
-  const fallback = await generateChatViaPool({
-    ...options,
-    onlyProviders: new Set<PoolProviderId>(["groq", "cerebras", "sambanova", "openrouter"]),
-    systemPrompt: "You are Nexus Gateway. Live web search is unavailable for this request. "
-      + "Answer from your own knowledge, say clearly that you could not browse and the "
-      + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.",
-  });
+  const status = lastHttpStatus;
+  const fallbackPrompt = "You are Nexus Gateway. Live web search is unavailable for this request. "
+    + "Answer from your own knowledge, say clearly that you could not browse and the "
+    + "information may be outdated, and do not invent sources or URLs. Answer in the user's language.";
+  let fallback: PoolTextResult;
+  try {
+    fallback = await generateChatViaPool({
+      ...options,
+      onlyProviders: new Set<PoolProviderId>(["groq", "cerebras", "sambanova", "openrouter"]),
+      systemPrompt: fallbackPrompt,
+    });
+  } catch (fallbackError) {
+    if (fallbackError instanceof ProviderFailure && fallbackError.category === "consent") throw fallbackError;
+    // Last honest fallback: Gemini chat (no grounding tool). Still
+    // labelled ungrounded below; never presented as live search.
+    fallback = await generateChatViaPool({
+      ...options,
+      onlyProviders: new Set<PoolProviderId>(["gemini"]),
+      systemPrompt: fallbackPrompt,
+    });
+  }
   return {
     ...fallback,
     text: `Live web search unavailable${status ? ` (Gemini grounding HTTP ${status})` : ""}; `
@@ -793,6 +824,7 @@ export async function generateImageViaPool(options: PoolDispatchOptions): Promis
   await options.beforeDispatch();
   options.onDispatch();
   let lastError: unknown = null;
+  let lastHttpStatus: number | null = null;
   for (const model of [POLLINATIONS_IMAGE_MODEL, "turbo"]) {
     try {
       const url = pollinationsImageUrl(options.input, model);
