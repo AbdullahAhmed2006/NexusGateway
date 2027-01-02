@@ -50,7 +50,7 @@ export function ModelsView() {
   const set = (patch: Partial<RegistryFilters>) => setFilters((current) => ({ ...current, ...patch }));
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto max-w-4xl space-y-5 px-5 py-7 sm:px-8">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -143,6 +143,6 @@ export function ModelsView() {
           </dl>
         </section>)}
       </div>
-    </main>
+    </div>
   );
 }
