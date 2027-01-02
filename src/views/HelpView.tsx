@@ -19,12 +19,14 @@ export function HelpView({ onBack }: { onBack?: () => void }) {
   const [query, setQuery] = useState("");
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches = topics.filter((topic) => words.every((word) => (topic.title + " " + topic.text).toLowerCase().includes(word)));
+  const Tag = onBack ? "main" : "div";
+  const Heading = onBack ? "h1" : "h2";
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto text-zinc-100">
+    <Tag className="min-h-0 flex-1 overflow-y-auto text-zinc-100">
       <div className="mx-auto max-w-4xl space-y-5 px-5 py-7 sm:px-8">
         {onBack && <button className={secondaryButton} onClick={onBack}><ArrowLeft size={16} /> Back to sign in</button>}
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Help &amp; examples</h1>
+          <Heading className="text-2xl font-semibold tracking-tight">Help &amp; examples</Heading>
           <label className="mt-4 block text-sm text-zinc-300">Search help
             <span className="relative block">
               <Search size={17} className="pointer-events-none absolute left-3 top-[1.1rem] text-zinc-400" />
@@ -38,6 +40,6 @@ export function HelpView({ onBack }: { onBack?: () => void }) {
           <p className="mt-2 text-sm leading-relaxed text-zinc-400">{topic.text}</p>
         </section>)}
       </div>
-    </main>
+    </Tag>
   );
 }

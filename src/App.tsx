@@ -50,6 +50,8 @@ function WorkspaceShell({ account, refresh, clear }: {
   const [galleryFilter, setGalleryFilter] = useState<KindFilter>("all");
   const workspace = useWorkspace(refresh);
   const navToggleRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const firstView = useRef(true);
   // Honest routing label: Gemini is primary when its keys are configured
   // and the user allowed external providers; otherwise local routing.
   const [routingLabel, setRoutingLabel] = useState("Local routing");
@@ -90,6 +92,11 @@ function WorkspaceShell({ account, refresh, clear }: {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [sidebarOpen]);
+
+  useEffect(() => {
+    if (firstView.current) { firstView.current = false; return; }
+    mainRef.current?.focus({ preventScroll: true });
+  }, [view]);
 
   function navigate(next: View) {
     setView(next);
@@ -142,7 +149,7 @@ function WorkspaceShell({ account, refresh, clear }: {
         {signOutError && <div className="px-4 py-2"><Notice tone="error">{signOutError}</Notice></div>}
         {prototype && showPrototypes && <div className="px-4 py-2"><Notice>Prototype view with sample data. Use Workspace and Documents for the live demo.</Notice></div>}
 
-        <main id="main-content" tabIndex={-1} key={effectiveView} className="ng-enter relative z-10 flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+        <main id="main-content" tabIndex={-1} ref={mainRef} className="ng-enter relative z-10 flex min-h-0 min-w-0 flex-1 flex-col outline-none">
         {effectiveView === "workspace" && <WorkspaceView thread={workspace.thread} turns={workspace.turns} partial={workspace.partial}
           loading={workspace.loading} busy={workspace.busy} error={workspace.error}
           failed={workspace.failed} onlineMode={account.mode} onSend={workspace.send} onCancel={workspace.cancel}
