@@ -299,6 +299,8 @@ export type AcquireRequest = {
   avoidProviders?: ReadonlySet<PoolProviderId>;
   onlyProviders?: ReadonlySet<PoolProviderId>;
   timeoutMs?: number;
+  /** Per-model quota retry: ignore key cooldown (different model bucket). */
+  ignoreCooldown?: boolean;
 };
 
 export type ExecuteRequest = {
@@ -307,6 +309,7 @@ export type ExecuteRequest = {
   onlyProviders?: ReadonlySet<PoolProviderId>;
   maxAttempts?: number;
   queueTimeoutMs?: number;
+  ignoreCooldown?: boolean;
 };
 
 export type ExecuteResult<T> = {
@@ -489,7 +492,7 @@ export class ProviderPool {
     if (request.onlyProviders && !request.onlyProviders.has(key.entry.id)) return false;
     if (request.excludeMaskedKeyIds?.has(key.maskedKeyId)) return false;
     this.prune(key, now);
-    return key.cooldownUntil <= now
+    return (request.ignoreCooldown || key.cooldownUntil <= now)
       && key.inFlight < key.maxInFlight
       && key.minute.length < key.rpmLimit
       && key.dayCount < key.rpdLimit;
@@ -532,7 +535,7 @@ export class ProviderPool {
       if (request.excludeMaskedKeyIds?.has(key.maskedKeyId)) continue;
       this.prune(key, now);
       let freeAt = now;
-      if (key.cooldownUntil > freeAt) freeAt = key.cooldownUntil;
+      if (!request.ignoreCooldown && key.cooldownUntil > freeAt) freeAt = key.cooldownUntil;
       if (key.minute.length >= key.rpmLimit && key.minute.length) {
         freeAt = Math.max(freeAt, key.minute[0] + 60_000);
       }
@@ -572,6 +575,7 @@ export class ProviderPool {
         else this.userInFlight.delete(userId);
         const at = this.now();
         if (outcome.kind === "ok") {
+          key.cooldownUntil = 0;
           key.consecutiveFailures = 0;
           key.lastError = null;
         } else if (outcome.kind === "rate-limited") {
@@ -742,6 +746,7 @@ export class ProviderPool {
           excludeMaskedKeyIds: tried,
           avoidProviders: failedProviders,
           timeoutMs: request.queueTimeoutMs,
+          ignoreCooldown: request.ignoreCooldown,
         });
       } catch (error) {
         if (error instanceof PoolQueueTimeoutError) {
