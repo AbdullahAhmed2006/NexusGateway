@@ -1,6 +1,6 @@
 # ML-01 Routing Dataset
 
-> In the repo on `master`: `routing-dataset.jsonl` holds 590 unique human-reviewed records (pilot 100 + batch 02 400 + Huzaifa batch 90). The first 500 were merged via PR #28; human review of those was completed by Umar Abdullah on 2026-12-28. The additional 90 records (`ml01-huzaifa-001` to `ml01-huzaifa-090`) were human-reviewed and approved by Syed Huzaifa Amjad on 2027-01-01 in three batches of 30, with no corrections; approver Abdullah Ahmed approved on 2026-12-28 (relayed by Elo: 'Approve hai, dataset aage barhao').
+> In the repo on `master`: `routing-dataset.jsonl` holds 673 unique human-reviewed records (pilot 100 + batch 02 400 + Huzaifa batch 90 + Umar 2027-01-02 batch 83). The first 500 were merged via PR #28; human review of those was completed by Umar Abdullah on 2026-12-28. The 90 records (`ml01-huzaifa-001` to `ml01-huzaifa-090`) were human-reviewed by Syed Huzaifa Amjad on 2027-01-01. The additional 83 records (`ml01-20270102-001` to `ml01-20270102-083`) were human-reviewed by Umar Abdullah in chat batches A-D on 2027-01-02. Approver: Abdullah Ahmed.
 
 ## Files
 In this repo: `routing-dataset.jsonl` and this README, plus `scripts/validate_ml01.py` and `docs/ml01-taxonomy.md`. The pre-review and parallel-check copies listed below were retained locally for provenance and are not committed in this repo.
@@ -10,12 +10,13 @@ In this repo: `routing-dataset.jsonl` and this README, plus `scripts/validate_ml
 - `pilot-100-ai-assisted.jsonl` — the same 100 pilot records with Spidey's separate AI-assisted automated check (`reviewer_type: ai-assisted`, approver pending). This is a parallel check of the same records, **not** 100 additional records, and does not add to the human-reviewed count.
 - `batch-02-draft-400.jsonl` — original 400 synthetic draft records (single 160, compound 100, ambiguous 80, adversarial 60), reviewer fields `null`, kept as pre-review original.
 - `batch-02-human-reviewed-400.jsonl` — same 400 records after Umar Abdullah's human review in chat batch-by-batch on 2026-12-28 approx 18:23–18:24 PKT (1–40, 41–100, 101–160, 161–210, 211–260, 261–340, 341–400). `reviewer_type: human`, `approver: Abdullah Ahmed`, `reviewed_at: 2026-12-28`.
-- `routing-dataset.jsonl` — combined 590 unique human-reviewed records (pilot 100 + batch 02 400 + Huzaifa 90).
+- `routing-dataset.jsonl` — combined 673 unique human-reviewed records (pilot 100 + batch 02 400 + Huzaifa 90 + Umar 2027-01-02 batch 83: single 33, compound 21, ambiguous 17, adversarial 12).
 - Validator: `scripts/validate_ml01.py` — run `python3 scripts/validate_ml01.py data/ml01/routing-dataset.jsonl`.
 - Dataset path: `data/ml01/routing-dataset.jsonl` + this README; splits are Huzaifa's ML-02 (70/15/15 with hashes/seeds).
 
 ## Counts
-- Unique records prepared: 590 (100 pilot + 400 batch 02 + 90 Huzaifa, reviewed 2027-01-01: single 46, compound 32, ambiguous 12)
+- Unique records: 673 (100 pilot + 400 batch 02 + 90 Huzaifa reviewed 2027-01-01 + 83 Umar reviewed 2027-01-02)
+- Combined categories: single 279, compound 178, ambiguous 129, adversarial 87; 852 sub-tasks
 - Pilot categories: single 40, compound 25, ambiguous 20, adversarial 15
 - Pilot sub-task label counts (126 sub-tasks): code 13, document 17, search 17, media 14, voice 13, chat/general 32, ambiguous/clarify 20
 - Batch 02 categories: single 160, compound 100, ambiguous 80, adversarial 60
@@ -23,7 +24,7 @@ In this repo: `routing-dataset.jsonl` and this README, plus `scripts/validate_ml
 Note: `chat/general` is the largest pilot label mainly because all 15 adversarial records are labelled with the safe refusal route (`chat/general`), plus general single/compound sub-tasks.
 
 ## Human vs AI-assisted counts (honest, no double-counting)
-- Human-reviewed records: **590 unique** (pilot 100 + batch 02 400 reviewed by Umar Abdullah on 2026-12-28, plus 90 reviewed by Syed Huzaifa Amjad on 2027-01-01; approver Abdullah Ahmed)
+- Human-reviewed records: **673 unique** (583 reviewed by Umar Abdullah: 500 on 2026-12-28 + 83 on 2027-01-02; 90 reviewed by Syed Huzaifa Amjad on 2027-01-01; approver Abdullah Ahmed)
 - AI-assisted checked records: **100** (the same pilot records, checked separately by Spidey; approver field left pending in that separate AI-assisted copy, so validator flags missing approver there; it is not part of combined dataset)
 - Draft/unreviewed records in the combined dataset: **0** (original draft files retained locally for provenance, not committed)
 - The human-reviewed and AI-assisted copies cover the same 100 pilot records; do not add them together as 200 unique records.
@@ -36,6 +37,7 @@ Umar reviewed the 100 pilot records in chat in batches (1–10, 11–40, 41–65
 - `batch-02-human-reviewed-400.jsonl`: **PASS**, 0 errors/warnings, human-reviewed=400, duplicate prompt rate 0.0%.
 - `routing-dataset.jsonl` (500-record version, 2026-12-28): **PASS**, 0 errors/warnings, human-reviewed=500, draft=0, duplicate prompt rate 0.0%, categories single 200 / compound 125 / ambiguous 100 / adversarial 75, 626 sub-tasks.
 - `routing-dataset.jsonl` (590-record version, 2027-01-02): **PASS**, 0 errors/warnings, human-reviewed=590, draft=0, duplicate prompt rate 0.0%, categories single 246 / compound 157 / ambiguous 112 / adversarial 75, 748 sub-tasks.
+- `routing-dataset.jsonl` (673-record version, 2027-01-02): **PASS**, 0 errors/warnings, human-reviewed=673, ai-assisted=0, draft=0, duplicate prompt rate 0.0%, categories single 279 / compound 178 / ambiguous 129 / adversarial 87, 852 sub-tasks.
 - `pilot-100-ai-assisted.jsonl`: FAIL only on the 100 expected missing-approver errors (approver pending Abdullah/Elo; none invented).
 
 ## Adjusted requirement wording (honest mixed dataset)
